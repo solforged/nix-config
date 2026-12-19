@@ -3,6 +3,7 @@
 {
   imports = [
     ./base
+    ./editors
     ./security
     ./services
     ./shell
