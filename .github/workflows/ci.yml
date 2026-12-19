@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Flake check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@v3.25.0
+      - name: Run flake checks
+        run: nix flake check --show-trace
+      - name: Build macOS host closure
+        if: runner.os == 'macOS'
+        run: nix build .#darwinConfigurations.aster.system --no-link
+
+  vm-linux:
+    name: Build vm-linux (aarch64-linux)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@v3.25.0
+      - name: Run flake checks
+        run: nix flake check --show-trace
+      - name: Build NixOS test VM
+        run: nix build .#nixosConfigurations.vm-linux.config.system.build.vm --no-link
