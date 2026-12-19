@@ -1,0 +1,325 @@
+#!/bin/sh
+# Review, re-sign, and fast-forward push a feature branch onto a target branch.
+# Intended for approving agent-authored branches from Android Termux (neos) or
+# another signing device without forwarding SSH keys to agent hosts.
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: approve-push [options] <branch> [repo-dir]
+
+Fetch <branch> and <target> from <remote>, verify strict fast-forward ancestry,
+display the commit summary, re-sign the outgoing commits, and push <target>.
+
+Options:
+  --remote <name>  Remote name (default: origin)
+  --target <name>  Target branch to advance (default: main)
+  -y, --yes        Skip the interactive confirmation prompt
+  -n, --dry-run    Verify and print commits without modifying branches or pushing
+  -h, --help       Show this help message
+EOF
+}
+
+die() {
+    printf 'approve-push: %s\n' "$*" >&2
+    exit 1
+}
+
+require_value() {
+    if [ "$2" -lt 2 ]; then
+        printf 'approve-push: %s requires a value\n\n' "$1" >&2
+        usage >&2
+        exit 2
+    fi
+}
+
+validate_ref_arg() {
+    label="$1"
+    value="$2"
+    case "$value" in
+        '' | -*)
+            die "invalid $label: '$value'"
+            ;;
+    esac
+}
+
+git_in_repo() {
+    git -C "$repo_dir" "$@"
+}
+
+check_no_in_progress_op() {
+    for marker in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+        marker_path="$(git_in_repo rev-parse --git-path "$marker")"
+        if [ -e "$marker_path" ]; then
+            die "git operation already in progress ($marker); resolve it first"
+        fi
+    done
+}
+
+resolve_signing_pubkey() {
+    raw_key="$(git_in_repo config --get user.signingkey 2>/dev/null || true)"
+    case "$raw_key" in
+        key::*)
+            printf '%s\n' "${raw_key#key::}"
+            return 0
+            ;;
+        ssh-* | sk-ssh-* | ecdsa-* | sk-ecdsa-*)
+            printf '%s\n' "$raw_key"
+            return 0
+            ;;
+    esac
+
+    key_path="$(git_in_repo config --path --get user.signingkey 2>/dev/null || true)"
+    if [ -r "$key_path" ]; then
+        cat "$key_path"
+        return 0
+    fi
+    return 1
+}
+
+verify_signatures() {
+    base_sha="$1"
+    allowed_signers="$(git_in_repo config --path --get gpg.ssh.allowedSignersFile 2>/dev/null || true)"
+    tmp_signers=""
+    bad=""
+
+    if [ -n "$allowed_signers" ]; then
+        if [ ! -r "$allowed_signers" ]; then
+            printf 'approve-push: configured gpg.ssh.allowedSignersFile is unreadable: %s\n' "$allowed_signers" >&2
+            return 1
+        fi
+        signers_file="$allowed_signers"
+    else
+        pubkey="$(resolve_signing_pubkey)" || {
+            printf 'approve-push: cannot resolve user.signingkey to verify signatures\n' >&2
+            return 1
+        }
+        tmp_signers="$(mktemp "${TMPDIR:-/tmp}/approve-push-signers.XXXXXX")"
+        printf '* namespaces="git" %s\n' "$pubkey" >"$tmp_signers"
+        signers_file="$tmp_signers"
+    fi
+
+    for commit in $(git_in_repo rev-list "${base_sha}..HEAD"); do
+        sig="$(git_in_repo -c "gpg.ssh.allowedSignersFile=${signers_file}" log -1 --format='%G?' "$commit")"
+        case "$sig" in
+            G) ;;
+            *)
+                line="$(git_in_repo -c "gpg.ssh.allowedSignersFile=${signers_file}" log -1 --format='  %h %s (sig=%G?)' "$commit")"
+                bad="${bad}${line}
+"
+                ;;
+        esac
+    done
+
+    if [ -n "$tmp_signers" ]; then
+        rm -f "$tmp_signers"
+    fi
+
+    if [ -n "$bad" ]; then
+        printf 'approve-push: signature verification failed for outgoing commits:\n%s' "$bad" >&2
+        return 1
+    fi
+}
+
+rollback_local_state() {
+    orig_branch="$1"
+    orig_head="$2"
+    orig_target_sha="$3"
+
+    git_in_repo rebase --abort >/dev/null 2>&1 || true
+
+    if [ "$orig_branch" = "$target" ] && [ -n "$orig_target_sha" ]; then
+        git_in_repo checkout -f -q "$target" >/dev/null 2>&1 || true
+        git_in_repo reset --hard -q "$orig_target_sha" >/dev/null 2>&1 || true
+        return 0
+    fi
+
+    if [ -n "$orig_branch" ]; then
+        git_in_repo checkout -f -q "$orig_branch" >/dev/null 2>&1 || true
+    elif [ -n "$orig_head" ]; then
+        git_in_repo checkout -f -q --detach "$orig_head" >/dev/null 2>&1 || true
+    fi
+
+    if [ -n "$orig_target_sha" ]; then
+        git_in_repo update-ref "refs/heads/${target}" "$orig_target_sha" >/dev/null 2>&1 || true
+    else
+        git_in_repo update-ref -d "refs/heads/${target}" >/dev/null 2>&1 || true
+    fi
+}
+
+main() {
+    remote="origin"
+    target="main"
+    assume_yes=0
+    dry_run=0
+    branch=""
+    repo_dir="."
+
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --remote)
+                require_value "$1" "$#"
+                shift
+                remote="$1"
+                ;;
+            --remote=*)
+                remote="${1#--remote=}"
+                ;;
+            --target)
+                require_value "$1" "$#"
+                shift
+                target="$1"
+                ;;
+            --target=*)
+                target="${1#--target=}"
+                ;;
+            -y | --yes)
+                assume_yes=1
+                ;;
+            -n | --dry-run)
+                dry_run=1
+                ;;
+            -h | --help)
+                usage
+                exit 0
+                ;;
+            --)
+                shift
+                break
+                ;;
+            -*)
+                printf 'approve-push: unknown option: %s\n\n' "$1" >&2
+                usage >&2
+                exit 2
+                ;;
+            *)
+                if [ -z "$branch" ]; then
+                    branch="$1"
+                elif [ "$repo_dir" = "." ]; then
+                    repo_dir="$1"
+                else
+                    printf 'approve-push: unexpected argument: %s\n\n' "$1" >&2
+                    usage >&2
+                    exit 2
+                fi
+                ;;
+        esac
+        shift
+    done
+
+    while [ "$#" -gt 0 ]; do
+        if [ -z "$branch" ]; then
+            branch="$1"
+        elif [ "$repo_dir" = "." ]; then
+            repo_dir="$1"
+        else
+            printf 'approve-push: unexpected argument: %s\n\n' "$1" >&2
+            usage >&2
+            exit 2
+        fi
+        shift
+    done
+
+    if [ -z "$branch" ]; then
+        printf 'approve-push: missing required <branch> argument\n\n' >&2
+        usage >&2
+        exit 2
+    fi
+
+    validate_ref_arg "remote" "$remote"
+    validate_ref_arg "target branch" "$target"
+    validate_ref_arg "branch" "$branch"
+
+    [ -d "$repo_dir" ] || die "repository directory does not exist: $repo_dir"
+    if [ "$(git_in_repo rev-parse --is-inside-work-tree 2>/dev/null || true)" != "true" ]; then
+        die "not inside a git work tree: $repo_dir"
+    fi
+
+    check_no_in_progress_op
+
+    if [ -n "$(git_in_repo status --porcelain --untracked-files=normal)" ]; then
+        die "working tree is dirty; commit, stash, or clean local changes first"
+    fi
+
+    if ! git_in_repo remote get-url "$remote" >/dev/null 2>&1; then
+        die "remote '$remote' is not configured"
+    fi
+
+    signing_key="$(git_in_repo config --get user.signingkey 2>/dev/null || true)"
+    [ -n "$signing_key" ] || die "git user.signingkey is not configured"
+
+    git_in_repo fetch --quiet -- "$remote" "refs/heads/${target}:refs/remotes/${remote}/${target}" ||
+        die "failed to fetch target branch '$target' from '$remote'"
+    git_in_repo fetch --quiet -- "$remote" "refs/heads/${branch}" ||
+        die "failed to fetch branch '$branch' from '$remote'"
+
+    target_sha="$(git_in_repo rev-parse --verify "refs/remotes/${remote}/${target}^{commit}")"
+    branch_sha="$(git_in_repo rev-parse --verify "FETCH_HEAD^{commit}")"
+
+    if ! git_in_repo merge-base --is-ancestor "$target_sha" "$branch_sha"; then
+        die "'${remote}/${branch}' is not a fast-forward of '${remote}/${target}'; rebase it first"
+    fi
+
+    if [ "$target_sha" = "$branch_sha" ]; then
+        printf 'approve-push: nothing to approve (%s is already at %s/%s)\n' "$branch" "$remote" "$target"
+        exit 0
+    fi
+
+    merges="$(git_in_repo rev-list --merges "${target_sha}..${branch_sha}")"
+    if [ -n "$merges" ]; then
+        die "branch '${branch}' contains merge commits; rebase onto '${remote}/${target}' for linear history"
+    fi
+
+    orig_target_sha="$(git_in_repo rev-parse --verify "refs/heads/${target}^{commit}" 2>/dev/null || true)"
+    if [ -n "$orig_target_sha" ] && ! git_in_repo merge-base --is-ancestor "$orig_target_sha" "$target_sha"; then
+        die "local branch '${target}' has commits not in '${remote}/${target}'; reconcile it first"
+    fi
+
+    commit_count="$(git_in_repo rev-list --count "${target_sha}..${branch_sha}")"
+    printf 'Commits to approve (%s) from %s/%s onto %s/%s:\n\n' "$commit_count" "$remote" "$branch" "$remote" "$target"
+    git_in_repo log --stat "refs/remotes/${remote}/${target}..FETCH_HEAD"
+    printf '\n'
+
+    if [ "$dry_run" -eq 1 ]; then
+        printf 'dry-run: would fast-forward %s, re-sign %s commit(s), and push to %s %s\n' \
+            "$target" "$commit_count" "$remote" "$target"
+        exit 0
+    fi
+
+    if [ "$assume_yes" -ne 1 ]; then
+        printf 'Sign and push %s commit(s) to %s/%s? [y/N] ' "$commit_count" "$remote" "$target"
+        read -r reply || reply=""
+        case "$reply" in
+            y | Y | yes | YES) ;;
+            *)
+                printf 'approve-push: aborted\n' >&2
+                exit 1
+                ;;
+        esac
+    fi
+
+    orig_branch="$(git_in_repo symbolic-ref --quiet --short HEAD || true)"
+    orig_head="$(git_in_repo rev-parse --verify HEAD 2>/dev/null || true)"
+
+    if [ -n "$orig_target_sha" ]; then
+        git_in_repo checkout --quiet "$target"
+        git_in_repo merge --quiet --ff-only "$branch_sha"
+    else
+        git_in_repo checkout --quiet -b "$target" "$branch_sha"
+    fi
+
+    if ! git_in_repo rebase --quiet --exec 'git commit --amend --no-edit -S' "$target_sha"; then
+        rollback_local_state "$orig_branch" "$orig_head" "$orig_target_sha"
+        die "failed to re-sign commits; restored previous local state"
+    fi
+
+    if ! verify_signatures "$target_sha"; then
+        rollback_local_state "$orig_branch" "$orig_head" "$orig_target_sha"
+        die "refusing to push unverified commits; restored previous local state"
+    fi
+
+    git_in_repo push -- "$remote" "refs/heads/${target}:refs/heads/${target}"
+    printf 'approve-push: signed and pushed %s commit(s) to %s/%s\n' "$commit_count" "$remote" "$target"
+}
+
+main "$@"

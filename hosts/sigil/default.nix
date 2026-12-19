@@ -1,4 +1,4 @@
-# sigil — always-on headless Mac Studio (leaf: auto-published SSH).
+# sigil — always-on headless Mac Studio (leaf: auto-published SSH and signed auto-update).
 {
   imports = [
     ../../profiles/base.nix
@@ -7,6 +7,7 @@
   ];
 
   my = {
+    autoUpdate.enable = true;
     ssh.fleetAliases = false;
     tailnetSsh.autoPublish = true;
   };

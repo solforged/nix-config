@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# Verified fast-forward flake pull and activation for nix-config.
+# Fails closed unless allowed_signers has at least one authorized key,
+# the target commit is a strict fast-forward from last-applied-rev, and
+# its SSH signature verifies as trusted ('G').
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: nix-config-auto-update [options]
+
+Options:
+  --repo <url>              Git repository URL (or NIX_CONFIG_AUTO_UPDATE_REPO)
+  --branch <name>           Git branch to track (default: main)
+  --host <name>             Flake host configuration name
+  --platform <darwin|nixos> Target platform activator
+  --state-dir <dir>         Directory for managed checkout and last-applied-rev
+  --allowed-signers <file>  Pinned OpenSSH allowed_signers file
+  --check-only              Fetch and verify signature/fast-forward without applying
+  --dry-run                 Fetch and verify without activating or recording rev
+  --force                   Apply even when already at the target commit
+  -h, --help                Show this help message
+EOF
+}
+
+die() {
+    printf 'nix-config-auto-update: error: %s\n' "$*" >&2
+    exit 1
+}
+
+repo_url="${NIX_CONFIG_AUTO_UPDATE_REPO:-}"
+branch="${NIX_CONFIG_AUTO_UPDATE_BRANCH:-main}"
+host_name="${NIX_CONFIG_AUTO_UPDATE_HOST:-}"
+platform="${NIX_CONFIG_AUTO_UPDATE_PLATFORM:-}"
+state_dir="${NIX_CONFIG_AUTO_UPDATE_STATE_DIR:-}"
+allowed_signers="${NIX_CONFIG_AUTO_UPDATE_ALLOWED_SIGNERS:-}"
+mode="apply"
+force=0
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --repo)
+            shift
+            [ "$#" -gt 0 ] || die "--repo requires a value"
+            repo_url="$1"
+            ;;
+        --branch)
+            shift
+            [ "$#" -gt 0 ] || die "--branch requires a value"
+            branch="$1"
+            ;;
+        --host)
+            shift
+            [ "$#" -gt 0 ] || die "--host requires a value"
+            host_name="$1"
+            ;;
+        --platform)
+            shift
+            [ "$#" -gt 0 ] || die "--platform requires a value"
+            platform="$1"
+            ;;
+        --state-dir)
+            shift
+            [ "$#" -gt 0 ] || die "--state-dir requires a value"
+            state_dir="$1"
+            ;;
+        --allowed-signers)
+            shift
+            [ "$#" -gt 0 ] || die "--allowed-signers requires a value"
+            allowed_signers="$1"
+            ;;
+        --check-only)
+            mode="check-only"
+            ;;
+        --dry-run)
+            mode="dry-run"
+            ;;
+        --force)
+            force=1
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            die "unknown argument: $1"
+            ;;
+    esac
+    shift
+done
+
+[ -n "$repo_url" ] || die "missing --repo"
+[ -n "$branch" ] || die "missing --branch"
+[ -n "$host_name" ] || die "missing --host"
+[ -n "$state_dir" ] || die "missing --state-dir"
+[ -n "$allowed_signers" ] || die "missing --allowed-signers"
+case "$platform" in
+    darwin | nixos) ;;
+    *) die "unsupported --platform '${platform}' (expected darwin or nixos)" ;;
+esac
+
+# Fail closed: never fetch or apply without at least one authorized signing key.
+if [ ! -r "$allowed_signers" ] || ! grep -Eq '^[[:space:]]*[^#[:space:]]' "$allowed_signers"; then
+    die "allowed_signers file is missing or contains no authorized keys: $allowed_signers"
+fi
+
+mkdir -p "$state_dir"
+lock_dir="$state_dir/lock"
+lock_pid_file="$lock_dir/pid"
+
+acquire_lock() {
+    if mkdir "$lock_dir" 2>/dev/null; then
+        printf '%s\n' "$$" >"$lock_pid_file"
+        return 0
+    fi
+    if [ -r "$lock_pid_file" ]; then
+        holder_pid="$(tr -d '[:space:]' <"$lock_pid_file")"
+        case "$holder_pid" in
+            '' | *[!0-9]*) ;;
+            *)
+                if kill -0 "$holder_pid" 2>/dev/null; then
+                    die "another update run (pid $holder_pid) holds $lock_dir"
+                fi
+                ;;
+        esac
+        rm -rf "$lock_dir"
+        if mkdir "$lock_dir" 2>/dev/null; then
+            printf '%s\n' "$$" >"$lock_pid_file"
+            return 0
+        fi
+    fi
+    die "another update run holds $lock_dir"
+}
+
+release_lock() {
+    if [ -r "$lock_pid_file" ] && [ "$(tr -d '[:space:]' <"$lock_pid_file")" = "$$" ]; then
+        rm -rf "$lock_dir"
+    fi
+}
+
+acquire_lock
+trap release_lock EXIT INT TERM
+
+repo_dir="$state_dir/repo"
+last_rev_file="$state_dir/last-applied-rev"
+
+git_safe() {
+    git -c core.hooksPath=/dev/null "$@"
+}
+
+if [ ! -d "$repo_dir/.git" ]; then
+    rm -rf "$repo_dir"
+    git_safe clone --branch "$branch" --single-branch --quiet "$repo_url" "$repo_dir"
+else
+    git_safe -C "$repo_dir" remote set-url origin "$repo_url"
+    git_safe -C "$repo_dir" fetch --prune --quiet origin "$branch"
+fi
+
+target_rev="$(git_safe -C "$repo_dir" rev-parse --verify "refs/remotes/origin/${branch}^{commit}")"
+
+if [ -s "$last_rev_file" ]; then
+    last_rev="$(tr -d '[:space:]' <"$last_rev_file")"
+    if [ "$target_rev" = "$last_rev" ] && [ "$force" -eq 0 ]; then
+        printf 'nix-config-auto-update: up to date at %s\n' "$target_rev"
+        exit 0
+    fi
+    if ! git_safe -C "$repo_dir" merge-base --is-ancestor "$last_rev" "$target_rev"; then
+        die "refusing non-fast-forward update from $last_rev to $target_rev"
+    fi
+fi
+
+if ! git_safe -C "$repo_dir" \
+    -c gpg.format=ssh \
+    -c "gpg.ssh.allowedSignersFile=$allowed_signers" \
+    verify-commit "$target_rev" >/dev/null 2>&1; then
+    die "commit $target_rev failed SSH signature verification"
+fi
+
+sig_status="$(
+    git_safe -C "$repo_dir" \
+        -c gpg.format=ssh \
+        -c "gpg.ssh.allowedSignersFile=$allowed_signers" \
+        show -s --format='%G?' "$target_rev"
+)"
+if [ "$sig_status" != "G" ]; then
+    die "commit $target_rev signature status is '${sig_status}' (expected 'G')"
+fi
+
+case "$mode" in
+    check-only)
+        printf 'nix-config-auto-update: verified %s (check-only)\n' "$target_rev"
+        exit 0
+        ;;
+    dry-run)
+        printf 'nix-config-auto-update: verified %s; would activate %s (%s)\n' "$target_rev" "$host_name" "$platform"
+        exit 0
+        ;;
+esac
+
+git_safe -C "$repo_dir" checkout --quiet -B "$branch" "$target_rev"
+git_safe -C "$repo_dir" reset --quiet --hard "$target_rev"
+git_safe -C "$repo_dir" clean -fdx --quiet
+
+case "$platform" in
+    darwin)
+        /run/current-system/sw/bin/darwin-rebuild switch --flake "${repo_dir}#${host_name}"
+        ;;
+    nixos)
+        /run/current-system/sw/bin/nixos-rebuild switch --flake "${repo_dir}#${host_name}"
+        ;;
+esac
+
+tmp_rev="$(mktemp "${state_dir}/last-applied-rev.XXXXXX")"
+printf '%s\n' "$target_rev" >"$tmp_rev"
+mv "$tmp_rev" "$last_rev_file"
+printf 'nix-config-auto-update: activated %s for %s\n' "$target_rev" "$host_name"

@@ -9,6 +9,7 @@ locale = "en-us"
 extend-ignore-re = [
   '\bage1[a-z0-9]+\b', # age public recipients
   '\bauto-optimise-store\b', # Nix setting
+  '\. iif\b', # nftables fib expression
   '\[Nn\]otification', # Lua pattern
 ]
 

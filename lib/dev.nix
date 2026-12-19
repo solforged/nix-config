@@ -314,6 +314,82 @@ in
           touch "$out"
         '';
   }
+  // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+    vm-security = pkgs.testers.runNixOSTest {
+      name = "nix-config-vm-security";
+      node.specialArgs = {
+        inputs = {
+          inherit self;
+        };
+        host = {
+          name = "vm-security";
+          platform = "nixos";
+          inherit (pkgs.stdenv.hostPlatform) system;
+          user = "admin";
+          stateVersion = "26.11";
+          homeStateVersion = "26.11";
+          isDarwin = false;
+          isNixos = true;
+          home = "/home/admin";
+        };
+      };
+      nodes.machine = {
+        imports = [
+          ../profiles/identity.nix
+          ../modules/services
+          ../modules/security/sudo
+        ];
+
+        virtualisation.memorySize = 512;
+
+        networking = {
+          nftables.enable = true;
+          firewall.enable = true;
+        };
+
+        users.users.admin = {
+          isNormalUser = true;
+          extraGroups = [ "wheel" ];
+        };
+
+        my = {
+          sudo.enable = true;
+          tailscale.mode = "daemon";
+          tailnetSsh.enable = true;
+          autoUpdate.enable = true;
+        };
+      };
+      testScript = ''
+        machine.wait_for_unit("sshd.service")
+        machine.wait_for_unit("nftables.service")
+        machine.wait_for_unit("nix-config-auto-update.timer")
+
+        # Verify OpenSSH enforces user, forwarding, and root-owned authorized-keys policy.
+        # Lowercase sshd -T output because OpenSSH 10+ prints canonical MixedCase keys.
+        sshd = machine.succeed(
+            "sshd -T -f /etc/ssh/sshd_config -C user=admin -C host=localhost -C addr=127.0.0.1"
+        ).lower()
+        assert "allowusers admin" in sshd, sshd
+        assert "passwordauthentication no" in sshd, sshd
+        assert "allowtcpforwarding no" in sshd, sshd
+        assert "allowagentforwarding no" in sshd, sshd
+        assert "x11forwarding no" in sshd, sshd
+        assert "permittunnel no" in sshd, sshd
+        assert "authorizedkeysfile /etc/nix-config/tailnet-ssh-authorized-keys" in sshd, sshd
+
+        # Verify Tailscale client mode configures loose reverse-path filtering in nftables.
+        rpf = machine.succeed("nft list chain inet nixos-fw rpfilter")
+        assert "fib saddr . mark" in rpf and "exists accept" in rpf, rpf
+        assert ". iif" not in rpf, rpf
+
+        # Verify auto-update fails closed when allowed_signers contains no keys.
+        # Redirect stderr because QemuMachine.execute only captures stdout.
+        status, out = machine.execute("nix-config-auto-update --check-only 2>&1")
+        assert status != 0, f"expected fail-closed on empty allowed_signers, got: {out}"
+        assert "allowed_signers" in out, out
+      '';
+    };
+  }
   // hostEvals
   // pythonTests;
 }
