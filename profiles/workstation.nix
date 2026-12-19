@@ -18,6 +18,10 @@
     yubikey.enable = lib.mkDefault true;
   }
   // lib.optionalAttrs host.isDarwin {
-    darwin.homebrew.enable = lib.mkDefault true;
+    darwin = {
+      desktop.enable = lib.mkDefault true;
+      dock.enable = lib.mkDefault true;
+      homebrew.enable = lib.mkDefault true;
+    };
   };
 }

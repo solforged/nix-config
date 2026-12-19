@@ -16,6 +16,9 @@ DARWIN_REBUILD_DEFAULT="/run/current-system/sw/bin/darwin-rebuild"
 DETERMINATE_RECEIPT="/nix/receipt.json"
 DETERMINATE_INSTALLER="/nix/nix-installer"
 DETERMINATE_DAEMON="/usr/local/bin/determinate-nixd"
+NIX_CUSTOM_CONF="/etc/nix/nix.custom.conf"
+NIX_CUSTOM_CONF_BACKUP="/etc/nix/nix.custom.conf.before-nix-darwin"
+DETERMINATE_CUSTOM_CONF_MARKER="Written by https://github.com/DeterminateSystems/nix-installer"
 
 tmp_dir=""
 path_hint_printed=0
@@ -254,6 +257,26 @@ dry_run_darwin() {
     clear_tmp_dir
 }
 
+backup_stock_determinate_nix_custom_conf() {
+    # Determinate Nix installs a comment-only /etc/nix/nix.custom.conf;
+    # nix-darwin replaces it with a symlink on first activation.
+    if [ ! -f "$NIX_CUSTOM_CONF" ] || [ -L "$NIX_CUSTOM_CONF" ] || [ ! -r "$NIX_CUSTOM_CONF" ]; then
+        return 0
+    fi
+    if [ -e "$NIX_CUSTOM_CONF_BACKUP" ] || [ -L "$NIX_CUSTOM_CONF_BACKUP" ]; then
+        return 0
+    fi
+    if ! grep -Fq "$DETERMINATE_CUSTOM_CONF_MARKER" "$NIX_CUSTOM_CONF"; then
+        return 0
+    fi
+    # Never move a file that contains any active (non-comment, non-blank) setting.
+    if grep -Eq '^[[:space:]]*[^#[:space:]]' "$NIX_CUSTOM_CONF"; then
+        return 0
+    fi
+    printf 'Backing up stock Determinate %s to %s...\n' "$NIX_CUSTOM_CONF" "$NIX_CUSTOM_CONF_BACKUP"
+    run_as_root mv "$NIX_CUSTOM_CONF" "$NIX_CUSTOM_CONF_BACKUP"
+}
+
 activate_darwin() {
     nix_bin="$1"
     host="$2"
@@ -268,6 +291,7 @@ activate_darwin() {
         make_tmp_dir
         printf 'Bootstrapping nix-darwin for %s (first activation)...\n' "$host"
         build_darwin_closure "$nix_bin" "$host" "$tmp_dir/result"
+        backup_stock_determinate_nix_custom_conf
         run_as_root "$tmp_dir/result/sw/bin/darwin-rebuild" switch --flake "${REPO_DIR}#${host}"
         clear_tmp_dir
     fi

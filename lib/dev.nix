@@ -1,5 +1,6 @@
 {
   self,
+  nixpkgs,
   pkgs,
   prose ? import ./vale.nix { inherit pkgs; },
 }:
@@ -18,6 +19,18 @@ let
       )
     )
   ) (self.nixosConfigurations // self.darwinConfigurations);
+
+  # Evaluate every project template devShell offline against our pinned nixpkgs.
+  templateEvals = lib.mapAttrs' (
+    name: tpl:
+    let
+      out = (import (tpl.path + "/flake.nix")).outputs { inherit nixpkgs; };
+      shell = out.devShells.${pkgs.stdenv.hostPlatform.system}.default;
+    in
+    lib.nameValuePair "eval-template-${name}" (
+      pkgs.writeText "eval-template-${name}" (builtins.unsafeDiscardStringContext shell.drvPath)
+    )
+  ) (self.templates or { });
 
   # Each directory holding `test_*.py` or `*_test.py` runs them under its own
   # python.nix. Keyed by relative path to avoid basename collisions.
@@ -392,5 +405,6 @@ in
     };
   }
   // hostEvals
+  // templateEvals
   // pythonTests;
 }

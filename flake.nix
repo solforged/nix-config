@@ -53,7 +53,14 @@
         pkgs:
         let
           prose = import ./lib/vale.nix { inherit pkgs; };
-          dev = import ./lib/dev.nix { inherit self pkgs prose; };
+          dev = import ./lib/dev.nix {
+            inherit
+              self
+              nixpkgs
+              pkgs
+              prose
+              ;
+          };
         in
         {
           inherit prose dev;
@@ -82,5 +89,24 @@
       }) perSystem;
 
       checks = lib.mapAttrs (_: s: s.dev.checks) perSystem;
+
+      templates = {
+        python = {
+          path = ./templates/python;
+          description = "Python project devShell (Python, uv, ruff, and ty)";
+        };
+        node = {
+          path = ./templates/node;
+          description = "Node.js project devShell (Node.js, pnpm, and oxlint)";
+        };
+        bun = {
+          path = ./templates/bun;
+          description = "Bun project devShell (Bun and oxlint)";
+        };
+        rust = {
+          path = ./templates/rust;
+          description = "Rust project devShell (rustc, cargo, clippy, rustfmt, and rust-analyzer)";
+        };
+      };
     };
 }

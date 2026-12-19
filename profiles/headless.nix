@@ -14,6 +14,9 @@
     tailscale.mode = lib.mkDefault "daemon";
   }
   // lib.optionalAttrs host.isDarwin {
-    darwin.homebrew.enable = lib.mkDefault true;
+    darwin = {
+      headless.enable = lib.mkDefault true;
+      homebrew.enable = lib.mkDefault true;
+    };
   };
 }
