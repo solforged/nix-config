@@ -2,7 +2,9 @@
 { lib, ... }:
 {
   my = {
+    fnox.enable = lib.mkDefault true;
     fonts.enable = lib.mkDefault true;
     nh.enable = lib.mkDefault true;
+    sudo.enable = lib.mkDefault true;
   };
 }

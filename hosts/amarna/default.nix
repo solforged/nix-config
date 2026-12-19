@@ -1,14 +1,17 @@
-# amarna — bare-metal x86_64 NixOS workstation (Ryzen 9 9950X, RTX PRO 6000 Blackwell).
+# amarna — bare-metal x86_64 NixOS workstation (controller; Ryzen 9 9950X, RTX PRO 6000 Blackwell).
 { lib, ... }:
 {
   imports = [
     ./hardware-configuration.nix
     ../../profiles/base.nix
+    ../../profiles/workstation.nix
   ];
 
-  # Placeholder root mount for M1 evaluation; replaced by disko.nix in M5.
+  # Placeholder root mount until disko.nix lands in M5.
   fileSystems."/" = lib.mkDefault {
     device = "/dev/disk/by-label/nixos";
     fsType = "btrfs";
   };
+
+  my.onePassword.allowFleetSsh = true;
 }
