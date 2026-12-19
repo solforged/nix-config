@@ -77,14 +77,23 @@ let
             cur.pop(parts[-1], None)
 
 
+    def load_layer(fmt, file_paths, inline):
+        merged = {}
+        for file_path in file_paths:
+            with open(file_path, "r", encoding="utf-8") as fh:
+                doc = load_doc(fmt, fh.read())
+            merged = deep_merge(merged, doc)
+        return deep_merge(merged, inline)
+
+
     def main():
         fmt, target_path, mode_str, spec_path = sys.argv[1:5]
         mode = int(mode_str, 8)
         with open(spec_path, "r", encoding="utf-8") as fh:
             spec = json.load(fh)
 
-        defaults = spec["defaults"]
-        overrides = spec["overrides"]
+        defaults = load_layer(fmt, spec["defaultsFiles"], spec["defaults"])
+        overrides = load_layer(fmt, spec["overridesFiles"], spec["overrides"])
         prune_keys = spec["pruneKeys"]
         seed_only = spec["seedOnly"]
 
@@ -143,7 +152,9 @@ in
   path,
   format ? "json",
   defaults ? { },
+  defaultsFiles ? [ ],
   overrides ? { },
+  overridesFiles ? [ ],
   pruneKeys ? [ ],
   seedOnly ? false,
   mode ? "600",
@@ -170,6 +181,8 @@ let
         pruneKeys
         seedOnly
         ;
+      defaultsFiles = map (file: "${file}") defaultsFiles;
+      overridesFiles = map (file: "${file}") overridesFiles;
     }
   );
 in

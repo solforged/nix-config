@@ -107,7 +107,10 @@ in
 
       xdg.configFile = {
         "tealdeer/config.toml".source = ./tealdeer/config.toml;
-        "tealdeer/pages".source = ./tealdeer/pages;
+        "tealdeer/pages" = {
+          source = ./tealdeer/pages;
+          recursive = true;
+        };
         "navi/config.yaml".source = ./navi/config.yaml;
       }
       // builtins.listToAttrs (
