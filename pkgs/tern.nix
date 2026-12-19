@@ -62,7 +62,7 @@ stdenvNoCC.mkDerivation {
   # Tern run from the store leaves desktop entries to its package.
   desktopItems = [
     (makeDesktopItem {
-      name = "tern";
+      name = "so.stencil.tern";
       desktopName = "Tern";
       exec = "tern";
       icon = "utilities-terminal";

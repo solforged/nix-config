@@ -352,6 +352,7 @@ in
           ../profiles/identity.nix
           ../modules/services
           ../modules/security/sudo
+          ../modules/system/nixos/hardening.nix
         ];
 
         virtualisation.memorySize = 512;
@@ -401,6 +402,11 @@ in
         status, out = machine.execute("nix-config-auto-update --check-only 2>&1")
         assert status != 0, f"expected fail-closed on empty allowed_signers, got: {out}"
         assert "allowed_signers" in out, out
+
+        # Verify kernel hardening defaults are active in the booted kernel.
+        assert machine.succeed("cat /proc/sys/kernel/dmesg_restrict").strip() == "1"
+        assert machine.succeed("cat /proc/sys/kernel/kptr_restrict").strip() == "2"
+        assert machine.succeed("cat /proc/sys/kernel/kexec_load_disabled").strip() == "1"
       '';
     };
   }
