@@ -7,6 +7,13 @@
   ];
 
   my = {
+    darwin.homebrew.casks = [
+      "calibre"
+      "iina"
+      "tinycast"
+    ];
+    gaming.enable = true;
+    media.enable = true;
     onePassword.allowFleetSsh = true;
     ssh.fleetAliases = true;
   };

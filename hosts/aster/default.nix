@@ -7,6 +7,7 @@
   ];
 
   my = {
+    media.enable = true;
     onePassword.allowFleetSsh = false;
     ssh.fleetAliases = false;
   };

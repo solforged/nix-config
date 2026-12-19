@@ -1,9 +1,12 @@
 # Custom packages overlay applied to every host via modules/base/nixpkgs.nix.
-final: _prev:
+final: prev:
 let
   prose = import ../lib/vale.nix { pkgs = final; };
 in
 {
   nix-config-vale = prose.vale;
   vale-style-llmtics = prose.style;
+}
+// prev.lib.optionalAttrs (prev.stdenv.hostPlatform.system == "x86_64-linux") {
+  nix-config-tern = final.callPackage ./tern.nix { };
 }
