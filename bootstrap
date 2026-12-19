@@ -1,0 +1,417 @@
+#!/bin/sh
+# Idempotent bootstrap for nix-config:
+#   Stage 0: ensure Nix is installed (Determinate Nix on macOS, native on NixOS).
+#   Stage 1: evaluate, preview, or activate this host's flake configuration.
+# Assumes only stock macOS (/bin/sh, curl) or an existing NixOS host.
+set -eu
+
+REPO_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+
+DETERMINATE_PKG_URL="https://install.determinate.systems/determinate-pkg/stable/Universal"
+DETERMINATE_PKG_ID="systems.determinate.Determinate"
+DETERMINATE_SIGNER="Developer ID Installer: Determinate Systems, Inc. (X3JQ4VPJZ6)"
+NIX_DEFAULT_BIN="/nix/var/nix/profiles/default/bin/nix"
+NIX_DAEMON_PROFILE="/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
+DARWIN_REBUILD_DEFAULT="/run/current-system/sw/bin/darwin-rebuild"
+DETERMINATE_RECEIPT="/nix/receipt.json"
+DETERMINATE_INSTALLER="/nix/nix-installer"
+DETERMINATE_DAEMON="/usr/local/bin/determinate-nixd"
+
+tmp_dir=""
+path_hint_printed=0
+
+usage() {
+    cat <<'EOF'
+Usage: ./bootstrap [--check | -n | --dry-run | --nix-only] [--host <name>] [-h|--help]
+
+Idempotently ensures Nix is installed and activates this host's flake configuration.
+
+Options:
+  --check        Verify Nix state, host entry, and flake without making changes.
+  -n, --dry-run  Build and preview activation without switching the host.
+  --nix-only     Install or verify Nix only (Stage 0) without activating the flake.
+  --host <name>  Target a specific host from hosts/default.nix instead of auto-detecting.
+  -h, --help     Show this help message.
+
+Rollback:
+  macOS generation:   sudo darwin-rebuild switch --rollback
+  NixOS generation:   sudo nixos-rebuild switch --rollback
+  Determinate Nix:    sudo /nix/nix-installer uninstall
+EOF
+}
+
+die() {
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
+
+cleanup() {
+    if [ -n "$tmp_dir" ] && [ -d "$tmp_dir" ]; then
+        rm -rf "$tmp_dir"
+    fi
+}
+
+make_tmp_dir() {
+    tmp_base="${TMPDIR:-/tmp}"
+    tmp_dir="$(mktemp -d "${tmp_base%/}/nix-config-bootstrap.XXXXXX")"
+    trap cleanup EXIT
+    trap 'cleanup; exit 130' INT
+    trap 'cleanup; exit 143' TERM
+}
+
+clear_tmp_dir() {
+    cleanup
+    tmp_dir=""
+    trap - EXIT INT TERM
+}
+
+run_as_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+find_nix_bin() {
+    if command -v nix >/dev/null 2>&1; then
+        command -v nix
+    elif [ -x "$NIX_DEFAULT_BIN" ]; then
+        printf '%s\n' "$NIX_DEFAULT_BIN"
+    else
+        return 1
+    fi
+}
+
+find_darwin_rebuild() {
+    if command -v darwin-rebuild >/dev/null 2>&1; then
+        command -v darwin-rebuild
+    elif [ -x "$DARWIN_REBUILD_DEFAULT" ]; then
+        printf '%s\n' "$DARWIN_REBUILD_DEFAULT"
+    else
+        return 1
+    fi
+}
+
+has_determinate_marker() {
+    [ -f "$DETERMINATE_RECEIPT" ] || [ -x "$DETERMINATE_DAEMON" ] ||
+        /usr/sbin/pkgutil --pkg-info "$DETERMINATE_PKG_ID" >/dev/null 2>&1
+}
+
+# Classifies macOS host state into: ready, non_determinate, partial, absent.
+darwin_nix_state() {
+    if find_nix_bin >/dev/null 2>&1; then
+        if has_determinate_marker; then
+            printf '%s\n' "ready"
+        else
+            printf '%s\n' "non_determinate"
+        fi
+    elif [ -f "$DETERMINATE_RECEIPT" ] || [ -x "$DETERMINATE_INSTALLER" ] || [ -x "$DETERMINATE_DAEMON" ]; then
+        printf '%s\n' "partial"
+    else
+        printf '%s\n' "absent"
+    fi
+}
+
+print_path_hint_if_needed() {
+    if [ "$path_hint_printed" -eq 0 ] && ! command -v nix >/dev/null 2>&1; then
+        path_hint_printed=1
+        printf 'note: nix is not on PATH in this shell yet.\n'
+        printf '      open a new shell, or run:\n'
+        printf '        . %s\n' "$NIX_DAEMON_PROFILE"
+    fi
+}
+
+validate_host_name() {
+    case "$1" in
+        '' | *[!A-Za-z0-9._-]*)
+            die "invalid host name: '$1'"
+            ;;
+    esac
+}
+
+detect_host() {
+    os="$1"
+    if [ "$os" = "Darwin" ] && command -v scutil >/dev/null 2>&1; then
+        scutil --get LocalHostName
+    else
+        node="$(uname -n)"
+        printf '%s\n' "${node%%.*}"
+    fi
+}
+
+install_determinate_nix() {
+    command -v curl >/dev/null 2>&1 || die "curl is required to download the Determinate Nix installer"
+
+    make_tmp_dir
+    pkg="$tmp_dir/Determinate.pkg"
+
+    printf 'Downloading Determinate Nix package from %s...\n' "$DETERMINATE_PKG_URL"
+    curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+        "$DETERMINATE_PKG_URL" -o "$pkg"
+
+    sig="$(/usr/sbin/pkgutil --check-signature "$pkg")" ||
+        die "Determinate Nix package signature check failed"
+    case "$sig" in
+        *"$DETERMINATE_SIGNER"*) ;;
+        *)
+            die "unexpected Determinate Nix package signer (expected: $DETERMINATE_SIGNER)"
+            ;;
+    esac
+
+    printf 'Installing Determinate Nix (%s)...\n' "$DETERMINATE_SIGNER"
+    run_as_root /usr/sbin/installer -pkg "$pkg" -target /
+
+    clear_tmp_dir
+
+    nix_bin="$(find_nix_bin)" || die "installer exited cleanly, but no nix binary was found"
+    printf 'Installed: %s\n' "$("$nix_bin" --version)"
+    print_path_hint_if_needed
+}
+
+ensure_darwin_nix() {
+    mode="$1"
+    state="$(darwin_nix_state)"
+
+    case "$state" in
+        ready)
+            nix_bin="$(find_nix_bin)"
+            printf 'ok: Determinate Nix installed (%s)\n' "$("$nix_bin" --version)"
+            ;;
+        absent)
+            case "$mode" in
+                apply | nix-only)
+                    install_determinate_nix
+                    ;;
+                *)
+                    printf 'not installed: Determinate Nix is not present on this Mac\n'
+                    exit 1
+                    ;;
+            esac
+            ;;
+        non_determinate)
+            nix_bin="$(find_nix_bin)"
+            die "found Nix at $nix_bin without a Determinate Nix receipt or daemon; this config expects Determinate Nix on macOS"
+            ;;
+        partial)
+            die "found Determinate Nix artifacts without a working nix binary; inspect or run: sudo $DETERMINATE_INSTALLER uninstall"
+            ;;
+        *)
+            die "unexpected host state: $state"
+            ;;
+    esac
+}
+
+ensure_nixos_nix() {
+    [ -f /etc/NIXOS ] || die "unsupported Linux distribution; this config manages macOS (nix-darwin) and NixOS hosts"
+    nix_bin="$(find_nix_bin)" || die "NixOS detected, but nix binary was not found on PATH"
+    printf 'ok: NixOS manages Nix directly (%s)\n' "$("$nix_bin" --version)"
+}
+
+verify_host_in_flake() {
+    nix_bin="$1"
+    config_attr="$2"
+    host="$3"
+
+    if ! "$nix_bin" --extra-experimental-features 'nix-command flakes' eval --json "${REPO_DIR}#${config_attr}.${host}.config.system.stateVersion" >/dev/null 2>&1; then
+        die "host '${host}' is not defined under ${config_attr} in ${REPO_DIR}/hosts/default.nix"
+    fi
+}
+
+check_flake() {
+    nix_bin="$1"
+    config_attr="$2"
+    host="$3"
+
+    verify_host_in_flake "$nix_bin" "$config_attr" "$host"
+    printf 'ok: host %s found in %s\n' "$host" "$config_attr"
+
+    "$nix_bin" --extra-experimental-features 'nix-command flakes' flake check "$REPO_DIR"
+    printf 'ok: flake check passed for %s\n' "$REPO_DIR"
+}
+
+build_darwin_closure() {
+    nix_bin="$1"
+    host="$2"
+    out_link="$3"
+
+    "$nix_bin" --extra-experimental-features 'nix-command flakes' build \
+        --out-link "$out_link" \
+        "${REPO_DIR}#darwinConfigurations.${host}.system"
+}
+
+dry_run_darwin() {
+    nix_bin="$1"
+    host="$2"
+
+    verify_host_in_flake "$nix_bin" "darwinConfigurations" "$host"
+    make_tmp_dir
+
+    printf 'Building nix-darwin closure for %s (dry run)...\n' "$host"
+    build_darwin_closure "$nix_bin" "$host" "$tmp_dir/result"
+    printf 'ok: built nix-darwin closure for %s (no changes applied)\n' "$host"
+
+    clear_tmp_dir
+}
+
+activate_darwin() {
+    nix_bin="$1"
+    host="$2"
+
+    verify_host_in_flake "$nix_bin" "darwinConfigurations" "$host"
+
+    if darwin_rebuild="$(find_darwin_rebuild)"; then
+        printf 'Switching nix-darwin configuration for %s...\n' "$host"
+        run_as_root "$darwin_rebuild" switch --flake "${REPO_DIR}#${host}"
+    else
+        # Build from this flake's locked nix-darwin input instead of fetching floating master.
+        make_tmp_dir
+        printf 'Bootstrapping nix-darwin for %s (first activation)...\n' "$host"
+        build_darwin_closure "$nix_bin" "$host" "$tmp_dir/result"
+        run_as_root "$tmp_dir/result/sw/bin/darwin-rebuild" switch --flake "${REPO_DIR}#${host}"
+        clear_tmp_dir
+    fi
+}
+
+nixos_cache_config() {
+    nix_bin="$1"
+    host="$2"
+
+    # The first build runs before the host's daemon cache settings take effect.
+    "$nix_bin" --extra-experimental-features 'nix-command flakes' eval --raw \
+        "${REPO_DIR}#nixosConfigurations.${host}.config.nix.settings" \
+        --apply 's:
+            (if (s.substituters or []) != [] then
+              "extra-substituters = " + builtins.concatStringsSep " " s.substituters + "\n"
+            else "") +
+            (if (s.trusted-public-keys or []) != [] then
+              "extra-trusted-public-keys = " + builtins.concatStringsSep " " s.trusted-public-keys
+            else "")'
+}
+
+dry_run_nixos() {
+    nix_bin="$1"
+    host="$2"
+
+    verify_host_in_flake "$nix_bin" "nixosConfigurations" "$host"
+    command -v nixos-rebuild >/dev/null 2>&1 || die "nixos-rebuild was not found on PATH"
+
+    cache_config="$(nixos_cache_config "$nix_bin" "$host")"
+
+    printf 'Previewing NixOS activation for %s (dry run)...\n' "$host"
+    run_as_root env NIX_CONFIG="experimental-features = nix-command flakes
+${cache_config}" nixos-rebuild dry-activate --flake "${REPO_DIR}#${host}"
+}
+
+activate_nixos() {
+    nix_bin="$1"
+    host="$2"
+
+    verify_host_in_flake "$nix_bin" "nixosConfigurations" "$host"
+    command -v nixos-rebuild >/dev/null 2>&1 || die "nixos-rebuild was not found on PATH"
+
+    cache_config="$(nixos_cache_config "$nix_bin" "$host")"
+
+    printf 'Switching NixOS configuration for %s...\n' "$host"
+    run_as_root env NIX_CONFIG="experimental-features = nix-command flakes
+${cache_config}" nixos-rebuild switch --flake "${REPO_DIR}#${host}"
+}
+
+main() {
+    mode="apply"
+    host=""
+
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --check)
+                [ "$mode" = "apply" ] || die "--check, --dry-run, and --nix-only cannot be combined"
+                mode="check"
+                ;;
+            -n | --dry-run)
+                [ "$mode" = "apply" ] || die "--check, --dry-run, and --nix-only cannot be combined"
+                mode="dry-run"
+                ;;
+            --nix-only)
+                [ "$mode" = "apply" ] || die "--check, --dry-run, and --nix-only cannot be combined"
+                mode="nix-only"
+                ;;
+            --host)
+                shift
+                [ "$#" -gt 0 ] || {
+                    printf 'error: --host requires a value\n\n' >&2
+                    usage >&2
+                    exit 2
+                }
+                host="$1"
+                ;;
+            --host=*)
+                host="${1#--host=}"
+                ;;
+            -h | --help)
+                usage
+                exit 0
+                ;;
+            *)
+                printf 'error: unknown argument: %s\n\n' "$1" >&2
+                usage >&2
+                exit 2
+                ;;
+        esac
+        shift
+    done
+
+    os="$(uname -s)"
+    case "$os" in
+        Darwin)
+            ensure_darwin_nix "$mode"
+            config_attr="darwinConfigurations"
+            ;;
+        Linux)
+            ensure_nixos_nix
+            config_attr="nixosConfigurations"
+            ;;
+        *)
+            die "unsupported OS: $os (this config supports macOS and NixOS)"
+            ;;
+    esac
+
+    if [ "$mode" = "nix-only" ]; then
+        print_path_hint_if_needed
+        exit 0
+    fi
+
+    [ -f "$REPO_DIR/flake.nix" ] || die "flake.nix not found in $REPO_DIR"
+
+    if [ -z "$host" ]; then
+        host="$(detect_host "$os")"
+    fi
+    validate_host_name "$host"
+
+    nix_bin="$(find_nix_bin)"
+
+    case "$mode" in
+        check)
+            check_flake "$nix_bin" "$config_attr" "$host"
+            print_path_hint_if_needed
+            exit 0
+            ;;
+        dry-run)
+            case "$os" in
+                Darwin) dry_run_darwin "$nix_bin" "$host" ;;
+                Linux) dry_run_nixos "$nix_bin" "$host" ;;
+            esac
+            print_path_hint_if_needed
+            exit 0
+            ;;
+        apply)
+            case "$os" in
+                Darwin) activate_darwin "$nix_bin" "$host" ;;
+                Linux) activate_nixos "$nix_bin" "$host" ;;
+            esac
+            ;;
+    esac
+
+    print_path_hint_if_needed
+}
+
+main "$@"

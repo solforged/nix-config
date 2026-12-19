@@ -1,0 +1,16 @@
+# Nix build outputs and dev shell caches
+result
+result-*
+.direnv/
+
+# Tool caches
+.rumdl_cache/
+
+# Local secrets and untracked overrides
+.env
+.env.*
+!.env.example
+
+# macOS metadata
+.DS_Store
+._*
