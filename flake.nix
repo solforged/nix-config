@@ -93,6 +93,19 @@
 
       checks = lib.mapAttrs (_: s: s.dev.checks) perSystem;
 
+      apps = lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: {
+        provision = {
+          type = "app";
+          program = lib.getExe (
+            import ./lib/provision.nix {
+              inherit self;
+              pkgs = nixpkgs.legacyPackages.${system};
+              disko = inputs.disko.packages.${system}.disko;
+            }
+          );
+        };
+      });
+
       templates = {
         python = {
           path = ./templates/python;

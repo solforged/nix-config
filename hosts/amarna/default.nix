@@ -1,7 +1,21 @@
 # amarna — bare-metal x86_64 NixOS workstation (controller; Ryzen 9 9950X, RTX PRO 6000 Blackwell).
-{ lib, ... }:
+{
+  host,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  razerUdevRule = pkgs.replaceVars ./99-razer-leviathan-v2-x.rules {
+    amixer = lib.getExe' pkgs.alsa-utils "amixer";
+  };
+  razerUdevRules = pkgs.runCommand "razer-leviathan-v2-x-udev-rules" { } ''
+    install -Dm644 ${razerUdevRule} "$out/lib/udev/rules.d/99-razer-leviathan-v2-x.rules"
+  '';
+in
 {
   imports = [
+    ./disko.nix
     ./hardware-configuration.nix
     ../../profiles/base.nix
     ../../profiles/workstation.nix
@@ -9,10 +23,38 @@
     ../../profiles/agents.nix
   ];
 
-  # Placeholder root mount until disko.nix lands in M5.
-  fileSystems."/" = lib.mkDefault {
-    device = "/dev/disk/by-label/nixos";
-    fsType = "btrfs";
+  # Linux 7.2+ carries mainline MediaTek MT7927 Wi-Fi 7 (ProArt X870E) and
+  # Zen 5 (Ryzen 9 9950X) improvements; works with NVIDIA open driver for
+  # RTX PRO 6000 Blackwell.
+  boot = {
+    kernelPackages = pkgs.linuxPackages_latest;
+
+    # The boot menu and disk unlock prompt draw through the GPU's UEFI GOP
+    # until nvidia-drm takes over at 4K; Lanzaboote inherits consoleMode here.
+    loader.systemd-boot.consoleMode = "max";
+  };
+
+  hardware = {
+    cpu.amd.updateMicrocode = lib.mkDefault true;
+    enableRedistributableFirmware = lib.mkDefault true;
+  };
+
+  # Phone pairing on the LAN; UWSM launches kdeconnectd with Hyprland.
+  programs.kdeconnect.enable = true;
+
+  services = {
+    btrfs.autoScrub = {
+      enable = true;
+      interval = "monthly";
+      fileSystems = [ "/" ];
+    };
+
+    # WebHID access for Keychron Q6 Max (3434:*) and ALSA hardware PCM pin for
+    # Razer Leviathan V2 X (1532:054a) paired with PipeWire soft-mixer below.
+    udev.packages = [
+      pkgs.keychron-udev-rules
+      razerUdevRules
+    ];
   };
 
   my = {
@@ -22,5 +64,26 @@
     media.enable = true;
     onePassword.allowFleetSsh = true;
     ssh.fleetAliases = true;
+
+    nixos = {
+      nas = {
+        enable = true;
+        host = "codex";
+        share = "data";
+        mountPoint = "/mnt/codex/data";
+        username = "sol";
+        credentialsFile = "/etc/nix-config/codex-smb.cred";
+      };
+      nvidia.enable = true;
+      secureBoot.enable = true;
+      workstation = {
+        enable = true;
+        # 32" 4K panel: 1.25 gives a 3072x1728 logical desktop.
+        monitorScale = 1.25;
+      };
+    };
   };
+
+  home-manager.users.${host.user}.xdg.configFile."wireplumber/wireplumber.conf.d/51-razer-leviathan-v2-x-soft-mixer.conf".source =
+    ./razer-leviathan-v2-x-soft-mixer.conf;
 }
