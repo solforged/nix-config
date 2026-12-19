@@ -11,6 +11,7 @@
       desktop = lib.mkDefault true;
       sshAgent = lib.mkDefault true;
     };
+    tailscale.mode = lib.mkDefault (if host.isDarwin then "app" else "daemon");
     yubikey.enable = lib.mkDefault true;
   }
   // lib.optionalAttrs host.isDarwin {

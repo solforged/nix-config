@@ -9,8 +9,11 @@
     ../../profiles/base.nix
   ];
 
-  # Keep VM/CI closures lean without desktop font packs.
-  my.fonts.enable = false;
+  # Keep VM/CI closures lean while still exercising tailscale and tailnet-ssh.
+  my = {
+    fonts.enable = false;
+    tailscale.mode = "daemon";
+  };
 
   # Root mount for toplevel evaluation; virtualisation.vmVariant manages VM disks.
   fileSystems."/" = lib.mkDefault {

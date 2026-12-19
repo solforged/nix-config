@@ -6,5 +6,6 @@
     fonts.enable = lib.mkDefault true;
     nh.enable = lib.mkDefault true;
     sudo.enable = lib.mkDefault true;
+    tailnetSsh.enable = lib.mkDefault true;
   };
 }

@@ -1,0 +1,6 @@
+{
+  imports = [
+    ./tailnet-ssh
+    ./tailscale
+  ];
+}

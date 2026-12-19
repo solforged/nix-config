@@ -11,6 +11,7 @@
       desktop = lib.mkDefault false;
       sshAgent = lib.mkDefault false;
     };
+    tailscale.mode = lib.mkDefault "daemon";
   }
   // lib.optionalAttrs host.isDarwin {
     darwin.homebrew.enable = lib.mkDefault true;
