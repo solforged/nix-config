@@ -3,7 +3,11 @@
   imports = [
     ../../profiles/base.nix
     ../../profiles/headless.nix
+    ../../profiles/personal.nix
   ];
 
-  my.tailnetSsh.autoPublish = true;
+  my = {
+    ssh.fleetAliases = false;
+    tailnetSsh.autoPublish = true;
+  };
 }

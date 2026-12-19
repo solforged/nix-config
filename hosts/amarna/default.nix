@@ -5,6 +5,7 @@
     ./hardware-configuration.nix
     ../../profiles/base.nix
     ../../profiles/workstation.nix
+    ../../profiles/personal.nix
   ];
 
   # Placeholder root mount until disko.nix lands in M5.
@@ -13,5 +14,8 @@
     fsType = "btrfs";
   };
 
-  my.onePassword.allowFleetSsh = true;
+  my = {
+    onePassword.allowFleetSsh = true;
+    ssh.fleetAliases = true;
+  };
 }

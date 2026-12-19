@@ -293,6 +293,26 @@ in
           done
           touch "$out"
         '';
+
+    sh-tests =
+      pkgs.runCommand "check-sh-tests"
+        {
+          nativeBuildInputs = [
+            pkgs.bash
+            pkgs.coreutils
+            pkgs.git
+            pkgs.gitleaks
+            pkgs.openssh
+          ];
+        }
+        ''
+          cd ${self}
+          find . -name '*.test.sh' -print0 | sort -z | while IFS= read -r -d "" file; do
+            echo "Running $file"
+            bash "$file"
+          done
+          touch "$out"
+        '';
   }
   // hostEvals
   // pythonTests;

@@ -3,7 +3,11 @@
   imports = [
     ../../profiles/base.nix
     ../../profiles/workstation.nix
+    ../../profiles/personal.nix
   ];
 
-  my.onePassword.allowFleetSsh = false;
+  my = {
+    onePassword.allowFleetSsh = false;
+    ssh.fleetAliases = false;
+  };
 }
