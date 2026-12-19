@@ -33,6 +33,9 @@
       url = "github:solforged/solforge-theme";
       flake = false;
     };
+
+    # Do not override nixpkgs: following our nixpkgs invalidates cache.numtide.com hits.
+    llm-agents.url = "github:numtide/llm-agents.nix";
   };
 
   outputs =

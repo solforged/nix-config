@@ -233,6 +233,45 @@ check_flake() {
     printf 'ok: flake check passed for %s\n' "$REPO_DIR"
 }
 
+# Evaluates substituters and trusted public keys from a host's Nix settings
+# so initial builds pull configured binary caches before activation writes them.
+eval_cache_config() {
+    nix_bin="$1"
+    settings_attr="$2"
+
+    "$nix_bin" --extra-experimental-features 'nix-command flakes' eval --raw \
+        "${REPO_DIR}#${settings_attr}" \
+        --apply 's:
+            let
+              asList = v: if v == null then [] else if builtins.isList v then v else [ v ];
+              subs = asList (s.substituters or null) ++ asList (s.extra-substituters or null);
+              keys = asList (s.trusted-public-keys or null) ++ asList (s.extra-trusted-public-keys or null);
+            in
+            (if subs != [] then
+              "extra-substituters = " + builtins.concatStringsSep " " subs + "\n"
+            else "") +
+            (if keys != [] then
+              "extra-trusted-public-keys = " + builtins.concatStringsSep " " keys
+            else "")'
+}
+
+darwin_cache_config() {
+    eval_cache_config "$1" "darwinConfigurations.${2}.config.determinateNix.customSettings"
+}
+
+nixos_cache_config() {
+    eval_cache_config "$1" "nixosConfigurations.${2}.config.nix.settings"
+}
+
+format_nix_config() {
+    cache_config="$1"
+    if [ -n "$cache_config" ]; then
+        printf 'experimental-features = nix-command flakes\n%s\n' "$cache_config"
+    else
+        printf 'experimental-features = nix-command flakes\n'
+    fi
+}
+
 build_darwin_closure() {
     nix_bin="$1"
     host="$2"
@@ -282,35 +321,27 @@ activate_darwin() {
     host="$2"
 
     verify_host_in_flake "$nix_bin" "darwinConfigurations" "$host"
+    cache_config="$(darwin_cache_config "$nix_bin" "$host")"
+    nix_config="$(format_nix_config "$cache_config")"
 
     if darwin_rebuild="$(find_darwin_rebuild)"; then
         printf 'Switching nix-darwin configuration for %s...\n' "$host"
-        run_as_root "$darwin_rebuild" switch --flake "${REPO_DIR}#${host}"
+        run_as_root env NIX_CONFIG="$nix_config" \
+            "$darwin_rebuild" switch --flake "${REPO_DIR}#${host}"
     else
         # Build from this flake's locked nix-darwin input instead of fetching floating master.
+        # Run as root with NIX_CONFIG so configured substituters are trusted on first activation.
         make_tmp_dir
         printf 'Bootstrapping nix-darwin for %s (first activation)...\n' "$host"
-        build_darwin_closure "$nix_bin" "$host" "$tmp_dir/result"
+        run_as_root env NIX_CONFIG="$nix_config" \
+            "$nix_bin" --extra-experimental-features 'nix-command flakes' build \
+            --out-link "$tmp_dir/result" \
+            "${REPO_DIR}#darwinConfigurations.${host}.system"
         backup_stock_determinate_nix_custom_conf
-        run_as_root "$tmp_dir/result/sw/bin/darwin-rebuild" switch --flake "${REPO_DIR}#${host}"
+        run_as_root env NIX_CONFIG="$nix_config" \
+            "$tmp_dir/result/sw/bin/darwin-rebuild" switch --flake "${REPO_DIR}#${host}"
         clear_tmp_dir
     fi
-}
-
-nixos_cache_config() {
-    nix_bin="$1"
-    host="$2"
-
-    # The first build runs before the host's daemon cache settings take effect.
-    "$nix_bin" --extra-experimental-features 'nix-command flakes' eval --raw \
-        "${REPO_DIR}#nixosConfigurations.${host}.config.nix.settings" \
-        --apply 's:
-            (if (s.substituters or []) != [] then
-              "extra-substituters = " + builtins.concatStringsSep " " s.substituters + "\n"
-            else "") +
-            (if (s.trusted-public-keys or []) != [] then
-              "extra-trusted-public-keys = " + builtins.concatStringsSep " " s.trusted-public-keys
-            else "")'
 }
 
 dry_run_nixos() {
@@ -321,10 +352,11 @@ dry_run_nixos() {
     command -v nixos-rebuild >/dev/null 2>&1 || die "nixos-rebuild was not found on PATH"
 
     cache_config="$(nixos_cache_config "$nix_bin" "$host")"
+    nix_config="$(format_nix_config "$cache_config")"
 
     printf 'Previewing NixOS activation for %s (dry run)...\n' "$host"
-    run_as_root env NIX_CONFIG="experimental-features = nix-command flakes
-${cache_config}" nixos-rebuild dry-activate --flake "${REPO_DIR}#${host}"
+    run_as_root env NIX_CONFIG="$nix_config" \
+        nixos-rebuild dry-activate --flake "${REPO_DIR}#${host}"
 }
 
 activate_nixos() {
@@ -335,10 +367,11 @@ activate_nixos() {
     command -v nixos-rebuild >/dev/null 2>&1 || die "nixos-rebuild was not found on PATH"
 
     cache_config="$(nixos_cache_config "$nix_bin" "$host")"
+    nix_config="$(format_nix_config "$cache_config")"
 
     printf 'Switching NixOS configuration for %s...\n' "$host"
-    run_as_root env NIX_CONFIG="experimental-features = nix-command flakes
-${cache_config}" nixos-rebuild switch --flake "${REPO_DIR}#${host}"
+    run_as_root env NIX_CONFIG="$nix_config" \
+        nixos-rebuild switch --flake "${REPO_DIR}#${host}"
 }
 
 main() {

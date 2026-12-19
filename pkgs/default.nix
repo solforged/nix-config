@@ -4,6 +4,7 @@ let
   prose = import ../lib/vale.nix { pkgs = final; };
 in
 {
+  nix-config-ovnfs = final.callPackage ./ovnfs.nix { };
   nix-config-vale = prose.vale;
   vale-style-llmtics = prose.style;
 }
