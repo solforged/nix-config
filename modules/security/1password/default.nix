@@ -67,6 +67,10 @@ in
           xdg.configFile."1Password/ssh/agent.toml" = lib.mkIf cfg.sshAgent {
             source = agentToml;
           };
+
+          programs.zsh.initContent = lib.mkIf config.my.zsh.enable ''
+            source ${./1password-plugins.zsh}
+          '';
         };
       }
       (lib.optionalAttrs host.isDarwin {

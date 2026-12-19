@@ -2,6 +2,7 @@
 { lib, ... }:
 {
   my = {
+    cli.enable = lib.mkDefault true;
     fnox.enable = lib.mkDefault true;
     fonts.enable = lib.mkDefault true;
     git.enable = lib.mkDefault true;
@@ -9,5 +10,6 @@
     ssh.enable = lib.mkDefault true;
     sudo.enable = lib.mkDefault true;
     tailnetSsh.enable = lib.mkDefault true;
+    zsh.enable = lib.mkDefault true;
   };
 }

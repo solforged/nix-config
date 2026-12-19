@@ -288,7 +288,8 @@ in
         }
         ''
           cd ${self}
-          find . -name '*.test.zsh' -print0 | while IFS= read -r -d "" file; do
+          find . -name '*.test.zsh' -print0 | sort -z | while IFS= read -r -d "" file; do
+            echo "Running $file"
             zsh -f "$file"
           done
           touch "$out"
