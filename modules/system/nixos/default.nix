@@ -5,5 +5,6 @@
     ./nas.nix
     ./nvidia.nix
     ./secure-boot.nix
+    ./workstation
   ];
 }
