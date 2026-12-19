@@ -6,6 +6,7 @@
     ../../profiles/base.nix
     ../../profiles/workstation.nix
     ../../profiles/personal.nix
+    ../../profiles/agents.nix
   ];
 
   # Placeholder root mount until disko.nix lands in M5.

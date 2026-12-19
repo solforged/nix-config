@@ -2,6 +2,7 @@
 # modules/system/{darwin,nixos} and are imported by lib/mkSystem.nix.
 {
   imports = [
+    ./ai
     ./apps
     ./base
     ./editors

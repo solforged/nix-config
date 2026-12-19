@@ -4,6 +4,7 @@
     ../../profiles/base.nix
     ../../profiles/headless.nix
     ../../profiles/personal.nix
+    ../../profiles/agents.nix
   ];
 
   my = {
