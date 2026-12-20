@@ -22,7 +22,7 @@ in
     home-manager.users.${host.user}.home = {
       packages = [
         pkgs.age
-        pkgs.fnox
+        pkgs.nix-config-fnox
       ]
       ++ lib.optional host.isDarwin pkgs.age-plugin-se;
 
