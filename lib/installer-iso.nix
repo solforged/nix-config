@@ -67,7 +67,7 @@ let
           # Readable console font on a 32" 4K display.
           console = {
             earlySetup = true;
-            font = "ter-v32n";
+            font = "ter-v16n";
           };
 
           # Fast squashfs builds on CI and quick Ventoy Memdisk loads.
