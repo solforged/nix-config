@@ -140,7 +140,6 @@ let
     "return "
     + lib.generators.toLua { } {
       monitor_scale = cfg.monitorScale;
-      is_nvidia = config.my.nixos.nvidia.enable or false;
       enable_gaming = config.my.gaming.enable;
       active_border = parseGradient dark.hyprland_active_border;
       inactive_border = parseGradient dark.hyprland_inactive_border;

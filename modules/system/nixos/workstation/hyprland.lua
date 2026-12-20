@@ -10,15 +10,6 @@ hl.monitor({
   scale = vars.monitor_scale,
 })
 
-hl.env("QT_QPA_PLATFORM", "wayland;xcb")
-hl.env("GDK_BACKEND", "wayland,x11,*")
-hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
-if vars.is_nvidia then
-  hl.env("LIBVA_DRIVER_NAME", "nvidia")
-  hl.env("GBM_BACKEND", "nvidia-drm")
-  hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
-end
-
 hl.config({
   general = {
     gaps_in = 5,

@@ -67,10 +67,13 @@ in
     };
 
     services = {
-      displayManager.dux-greeter = {
-        enable = true;
-        compositor.name = "hyprland";
-        configHome = host.home;
+      displayManager = {
+        defaultSession = lib.mkDefault "hyprland-uwsm";
+        dux-greeter = {
+          enable = true;
+          compositor.name = "hyprland";
+          configHome = host.home;
+        };
       };
 
       pulseaudio.enable = false;
@@ -149,10 +152,19 @@ in
           };
         };
 
-        # UWSM sources this before launching Hyprland so HM session variables
-        # reach graphical apps, not only login shells.
+        # UWSM sources this before importing the environment into systemd --user
+        # and launching Hyprland, so HM session variables, Wayland toolkit hints,
+        # and NVIDIA overrides reach dms.service and graphical apps alike.
         configFile."uwsm/env".text = ''
           . "${hmCfg.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh"
+          export QT_QPA_PLATFORM="wayland;xcb"
+          export GDK_BACKEND="wayland,x11,*"
+          export ELECTRON_OZONE_PLATFORM_HINT="auto"
+        ''
+        + lib.optionalString (config.my.nixos.nvidia.enable or false) ''
+          export LIBVA_DRIVER_NAME="nvidia"
+          export GBM_BACKEND="nvidia-drm"
+          export __GLX_VENDOR_LIBRARY_NAME="nvidia"
         '';
       };
 
