@@ -49,10 +49,18 @@ After activation finishes, open a fresh login Zsh and verify host-local services
 4. Set up host-local `fnox` decryption and the `Agents` vault service account:
 
 ```sh
+# macOS (Secure Enclave):
 age-plugin-se keygen -o ~/.config/fnox/age-se.txt --access-control=any-biometry-or-passcode
 chmod 600 ~/.config/fnox/age-se.txt
 # Add the generated public key under [providers.age-se] in ~/.config/fnox/config.toml, then:
 fnox set OP_SERVICE_ACCOUNT_TOKEN --provider age-se -g
+
+# NixOS (local age key on LUKS2 full-disk encryption):
+age-keygen -o ~/.config/fnox/age.txt
+chmod 600 ~/.config/fnox/age.txt
+# Add the generated public key under [providers.age] in ~/.config/fnox/config.toml, then:
+fnox set OP_SERVICE_ACCOUNT_TOKEN --provider age -g
+
 fnox doctor
 fnox --non-interactive provider test op
 ```
