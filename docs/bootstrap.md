@@ -53,13 +53,19 @@ After activation finishes, open a fresh login Zsh and verify host-local services
 age-plugin-se keygen -o ~/.config/fnox/age-se.txt --access-control=any-biometry-or-passcode
 chmod 600 ~/.config/fnox/age-se.txt
 # Add the generated public key under [providers.age-se] in ~/.config/fnox/config.toml, then:
-fnox set OP_SERVICE_ACCOUNT_TOKEN --provider age-se -g
+fnox set OP_SERVICE_ACCOUNT_TOKEN --provider age-se --env false -g
 
 # NixOS (local age key on LUKS2 full-disk encryption):
 age-keygen -o ~/.config/fnox/age.txt
 chmod 600 ~/.config/fnox/age.txt
-# Add the generated public key under [providers.age] in ~/.config/fnox/config.toml, then:
-fnox set OP_SERVICE_ACCOUNT_TOKEN --provider age -g
+cat >> ~/.config/fnox/config.toml <<EOF
+
+[providers.age]
+type = "age"
+key_file = "~/.config/fnox/age.txt"
+recipients = ["$(age-keygen -y ~/.config/fnox/age.txt)"]
+EOF
+fnox set OP_SERVICE_ACCOUNT_TOKEN --provider age --env false -g
 
 fnox doctor
 fnox --non-interactive provider test op

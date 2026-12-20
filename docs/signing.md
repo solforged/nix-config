@@ -66,7 +66,7 @@ Agent secret access uses a dedicated read-only 1Password Service Account scoped 
 `modules/security/secrets/` merges `[audit]`, `[mcp]` (`exec` and `request_secret`, omitting `get_secret`), and `[providers.op]` (`vault = "Agents"`) into `~/.config/fnox/config.toml` (`0600`) while keeping host-local providers and keys intact. Store `OP_SERVICE_ACCOUNT_TOKEN` once per host under the local age provider (`age-plugin-se` on macOS) with `env = false` so `fnox exec` never exposes the token to child processes:
 
 ```sh
-fnox set OP_SERVICE_ACCOUNT_TOKEN --provider age-se -g
+fnox set OP_SERVICE_ACCOUNT_TOKEN --provider age-se --env false -g
 ```
 
 Coding harnesses register `fnox mcp` so agents can run commands with secrets injected and stdout/stderr scrubbed to `[REDACTED]` without reading raw secret values.
