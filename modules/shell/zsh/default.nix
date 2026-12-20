@@ -121,7 +121,7 @@ in
                   abbr fx='fnox exec --'
                   abbr mk='mkdir -p' sz='du -sh'
                   abbr e='nvim'
-                  abbr cdn='cd ~/src/nix-config'
+                  abbr cdd='cd ~/src/nix-config' cdw="cd ~/wiki"
                   abbr --set-cursor gm='git commit -m "%"'
                   abbr --set-cursor jd='jj describe -m "%"'
                 '')
