@@ -13,7 +13,7 @@ let
   mono = themeCfg.font.mono;
 
   dark = builtins.fromTOML (
-    builtins.readFile "${themeCfg.source}/omarchy/${themeCfg.name}-dark/colors.toml"
+    builtins.readFile "${themeCfg.source}/palettes/${themeCfg.name}-dark.toml"
   );
   rgb = c: "rgb(${lib.toLower (lib.removePrefix "#" c)})";
 

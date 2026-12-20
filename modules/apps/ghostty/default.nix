@@ -14,7 +14,7 @@ let
   mkGhosttyTheme =
     name:
     let
-      c = builtins.fromTOML (builtins.readFile "${themeCfg.source}/omarchy/${name}/colors.toml");
+      c = builtins.fromTOML (builtins.readFile "${themeCfg.source}/palettes/${name}.toml");
       ansi = [
         c.darker_background
         c.red

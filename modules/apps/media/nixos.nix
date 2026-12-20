@@ -12,7 +12,7 @@ let
   workstationEnabled = config.my.nixos.workstation.enable or false;
 
   dark = builtins.fromTOML (
-    builtins.readFile "${themeCfg.source}/omarchy/${themeCfg.name}-dark/colors.toml"
+    builtins.readFile "${themeCfg.source}/palettes/${themeCfg.name}-dark.toml"
   );
   hex = lib.removePrefix "#";
 in

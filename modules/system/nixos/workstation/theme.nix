@@ -19,7 +19,7 @@ let
   cursorSize = 24;
 
   dark = builtins.fromTOML (
-    builtins.readFile "${themeCfg.source}/omarchy/${themeCfg.name}-dark/colors.toml"
+    builtins.readFile "${themeCfg.source}/palettes/${themeCfg.name}-dark.toml"
   );
 
   # Keys verified against dux-shell 2.1.2 SharedSettingsSpec.js and SessionSpec.js.

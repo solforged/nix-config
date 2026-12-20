@@ -19,7 +19,7 @@ let
   swiftHelper = ./mkheic.swift;
 
   fontsConf = pkgs.makeFontsConf {
-    fontDirectories = [ pkgs.ibm-plex.mono ];
+    fontDirectories = [ pkgs.ioskeley-mono.term ];
   };
 
   renderScript = pkgs.writeText "render-solforge-plates.py" ''

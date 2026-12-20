@@ -31,18 +31,18 @@ in
 
     wallpaper = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
-      default = "${themeCfg.source}/omarchy/${themeCfg.name}-dark/backgrounds/1-${themeCfg.name}-dark-fucina.png";
+      default = "${themeCfg.source}/wallpapers/${themeCfg.name}-dark/1-fucina.png";
       defaultText = lib.literalExpression ''
-        "''${config.my.theme.source}/omarchy/''${config.my.theme.name}-dark/backgrounds/1-''${config.my.theme.name}-dark-fucina.png"
+        "''${config.my.theme.source}/wallpapers/''${config.my.theme.name}-dark/1-fucina.png"
       '';
       description = "Dark-mode desktop wallpaper seeded into Dux Shell and mirrored to Dux Greeter; set null to skip seeding.";
     };
 
     wallpaperLight = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
-      default = "${themeCfg.source}/omarchy/${themeCfg.name}-light/backgrounds/1-${themeCfg.name}-light-fucina.png";
+      default = "${themeCfg.source}/wallpapers/${themeCfg.name}-light/1-fucina.png";
       defaultText = lib.literalExpression ''
-        "''${config.my.theme.source}/omarchy/''${config.my.theme.name}-light/backgrounds/1-''${config.my.theme.name}-light-fucina.png"
+        "''${config.my.theme.source}/wallpapers/''${config.my.theme.name}-light/1-fucina.png"
       '';
       description = "Light-mode desktop wallpaper seeded into Dux Shell and mirrored to Dux Greeter; set null to skip light seeding.";
     };
