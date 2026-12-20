@@ -104,13 +104,16 @@ in
                   bindkey '^[[A' up-line-or-beginning-search '^[OA' up-line-or-beginning-search
                   bindkey '^[[B' down-line-or-beginning-search '^[OB' down-line-or-beginning-search
 
-                  # Alt-E / ^X^E edits the command line in $EDITOR; Alt-H opens run-help;
-                  # Alt-T opens inline offline tldr/emergency lookup.
+                  # Alt-E / ^X^E edits the command line in $EDITOR; Alt-Shift-H opens
+                  # run-help (freeing Alt-H for Tern pane focus); Alt-T opens inline
+                  # offline tldr/emergency lookup.
                   autoload -Uz edit-command-line
                   zle -N edit-command-line
                   bindkey '^X^E' edit-command-line '^[e' edit-command-line
                   alias run-help >/dev/null && unalias run-help
                   autoload -Uz run-help run-help-git run-help-openssl run-help-sudo
+                  bindkey -r '^[h'
+                  bindkey '^[H' run-help
                   source ${./lookup.zsh}
 
                   source ${./abbr.zsh}

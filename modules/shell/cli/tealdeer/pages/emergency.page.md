@@ -1,7 +1,7 @@
 # emergency
 
 > Offline triage and recovery reference for fleet hosts.
-> Lookup keys: `Alt-T` (inline tldr), `Alt-H` (man + `&` filter in moor), `Ctrl-G` (navi), `Ctrl-R` (atuin), `hlp <cmd>`.
+> Lookup keys: `Alt-T` (inline tldr), `Alt-Shift-H` (man + `&` filter in moor), `Ctrl-G` (navi), `Ctrl-R` (atuin), `hlp <cmd>`.
 
 - Find which process holds a listening TCP port:
 
