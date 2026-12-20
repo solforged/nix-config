@@ -17,6 +17,27 @@ let
   );
   rgb = c: "rgb(${lib.toLower (lib.removePrefix "#" c)})";
 
+  # Hyprland 0.57 Lua config parses strings as single colors; gradients need
+  # { colors = { ... }, angle = <deg> }.
+  parseGradient =
+    spec:
+    let
+      tokens = lib.filter (t: t != "") (lib.splitString " " spec);
+    in
+    if builtins.length tokens <= 1 then
+      spec
+    else
+      let
+        angleMatch = builtins.match "(-?[0-9]+)deg" (lib.last tokens);
+      in
+      if angleMatch != null then
+        {
+          colors = lib.init tokens;
+          angle = lib.toInt (builtins.head angleMatch);
+        }
+      else
+        { colors = tokens; };
+
   # Prefer Tern directly when installed; otherwise honor xdg-terminals.list.
   terminalCmd =
     if config.my.tern.enable && config.my.tern.package != null then
@@ -121,8 +142,8 @@ let
       monitor_scale = cfg.monitorScale;
       is_nvidia = config.my.nixos.nvidia.enable or false;
       enable_gaming = config.my.gaming.enable;
-      active_border = dark.hyprland_active_border;
-      inactive_border = dark.hyprland_inactive_border;
+      active_border = parseGradient dark.hyprland_active_border;
+      inactive_border = parseGradient dark.hyprland_inactive_border;
       groupbar = {
         font_family = mono.name;
         text_color = rgb dark.foreground;
