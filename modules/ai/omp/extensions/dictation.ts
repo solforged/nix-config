@@ -139,7 +139,8 @@ export function dictationActions(file: string) {
 }
 
 export default function dictation(pi: ExtensionAPI) {
-  const actions = dictationActions(join(homedir(), ".omp", "agent", "dictation.json"));
+  const vault = process.env.MEMORY_DIR || join(homedir(), "wiki");
+  const actions = dictationActions(join(vault, "vocabulary", "dictation.json"));
   let detach: (() => void) | undefined;
   pi.on("session_start", async (_event, ctx) => {
     if (!ctx.ui.composer) return;

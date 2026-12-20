@@ -45,11 +45,25 @@ let
 
   obsidianSyncBin = pkgs.writeShellApplication {
     name = "nix-config-obsidian-sync";
-    runtimeInputs = [ cfg.obsidianSync.package ];
+    runtimeInputs = [
+      cfg.obsidianSync.package
+      pkgs.jq
+    ];
+    runtimeEnv.syncVocabulary = lib.boolToString (
+      config.my.ai.omp.enable && config.my.ai.local.parakeet.enable
+    );
     text = ''
       vault=${lib.escapeShellArg cfg.dataDir}
-      if [ ! -d "$vault" ] || ! ob sync-status --path "$vault" >/dev/null 2>&1; then
+      if [[ ! -d "$vault" ]] || ! status=$(ob sync-status --path "$vault" --json 2>/dev/null); then
         exit 0
+      fi
+
+      # JSON belongs to "unsupported". --file-types replaces the whole list.
+      if [[ "$syncVocabulary" == true ]]; then
+        types=$(jq -er '.fileTypes | if index("unsupported") then "" else . + ["unsupported"] | join(",") end' <<<"$status")
+        if [[ -n "$types" ]]; then
+          ob sync-config --path "$vault" --file-types "$types"
+        fi
       fi
       exec ob sync --path "$vault" --continuous
     '';

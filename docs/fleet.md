@@ -77,7 +77,11 @@ Hold Space or click the Tern microphone to dictate. The live preview is raw. Whe
 
 Cleanup removes “um” and “uh”, lowercases ordinary sentence openings, and drops paragraph-final periods. It leaves URLs and backtick code alone and skips slash and shell commands. Say “new line”, “new paragraph”, or “insert” followed by “semicolon”, “colon”, “comma”, “period”, or “question mark”. For Markdown, say “start code” and “end code”, or “start emphasis” and “end emphasis”.
 
-Shared spellings include `Nix`, `omp`, and `Tern`. Teach specific mishearings like “oh em pee” → `omp` or “in turn” → `in Tern` rather than replacing every “turn”. Longer phrases win. Edit `~/.omp/agent/dictation.json` to change or remove personal pairs. No switch required.
+Shared spellings include `Nix`, `omp`, and `Tern`. Teach specific mishearings like “oh em pee” → `omp` or “in turn” → `in Tern` rather than replacing every “turn”. Longer phrases win.
+
+`Ctrl+Alt+D` saves personal pairs in `$MEMORY_DIR/vocabulary/dictation.json` (`~/wiki/vocabulary/dictation.json` by default). Edit that file to change or remove entries. Once [wiki sync](bootstrap.md) delivers a change, the next recording uses it without a restart. You can teach offline, but edits on two machines before they sync can conflict.
+
+The first switch moves `~/.omp/agent/dictation.json` into the wiki if the destination doesn't exist. If both files exist, merge the old pairs into the wiki file by hand and remove the old file.
 
 ### Chat with Glimmer
 

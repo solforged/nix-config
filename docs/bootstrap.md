@@ -70,6 +70,8 @@ memo lint
 
 Start the continuous sync daemon once linked (`launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.obsidian-sync"` on macOS, or `systemctl --user start obsidian-sync` on NixOS). When opening `~/wiki` in Obsidian desktop, keep Obsidian's built-in Sync plugin disabled for that vault so it does not compete with `ob`, disable `[[Wikilinks]]`, and set **New link format** to **Relative path to file**. On Android, sync through the Obsidian app and point `MEMORY_DIR` in Termux at the vault under `~/storage/shared/`.
 
+On hosts with omp dictation, the sync daemon enables **Sync all other types** (`unsupported` in `ob sync-status --path ~/wiki`) for the [personal dictionary](fleet.md). This includes other non-hidden file types across the vault, not just JSON. Existing attachment selections and folder exclusions stay in effect.
+
 ## Updates and rollback
 
 Apply normal configuration changes with `nh`:

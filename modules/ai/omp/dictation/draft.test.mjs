@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { dictationActions } from "../extensions/dictation.ts";
 import { cleanDraft } from "./draft.mjs";
@@ -174,6 +174,22 @@ test("teaching fixes just the new phrase; undo restores prose, not the shared di
   assert.equal(s.ui.text, "Different");
 });
 
+test("first teaching creates the vocabulary folder and saves only personal pairs", async t => {
+  const s = session(t, "Try way land.");
+  const file = join(dirname(s.file), "vocabulary", "dictation.json");
+  s.ui.answers = ["way land", "Wayland"];
+  await dictationActions(file).teach(s);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { "way land": "Wayland" });
+});
+
+test("a recording picks up vocabulary synced before cleanup without restarting", t => {
+  const s = recording(t, "");
+  s.segment("Try high per land with nix.");
+  writeFileSync(s.file, JSON.stringify({ "high per land": "Hyprland" }));
+  s.finish();
+  assert.equal(s.ui.text, "try Hyprland with Nix");
+});
+
 test("canceled and blank input or a declined default override leave no file or draft edit", async t => {
   const s = session(t, "Try nix.");
   for (const answers of [[], ["nix"], ["  "], ["nix", "  "]]) {
@@ -225,11 +241,12 @@ test("broken dictionaries and failed writes leave the draft and original file al
     assert.equal(readFileSync(s.file, "utf8"), bad);
   }
   writeFileSync(s.file, "{}");
-  writeFileSync(`${s.file}.tmp`, "other writer");
+  const lock = join(dirname(s.file), ".dictation.json.tmp");
+  writeFileSync(lock, "other writer");
   s.ui.answers = ["foo", "Bar"];
   await s.teach(s);
   assert.equal(readFileSync(s.file, "utf8"), "{}");
-  assert.equal(readFileSync(`${s.file}.tmp`, "utf8"), "other writer");
+  assert.equal(readFileSync(lock, "utf8"), "other writer");
   assert.equal(s.ui.text, "Um, try foo.");
   assert.equal(s.ui.errors.length, 9);
 });

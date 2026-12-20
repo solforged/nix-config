@@ -1,4 +1,5 @@
-import { closeSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 const shared = new Map([
   ["nix", "Nix"],
@@ -42,8 +43,10 @@ export async function remember(file, heard, intended, confirm) {
   if (previous === intended) return true;
   if (previous && !(await confirm(previous))) return false;
 
-  // The exclusive temporary file serializes writers. Never hold it across a prompt.
-  const temp = `${file}.tmp`;
+  // Keep the writer lock out of Obsidian Sync. Never hold it across a prompt.
+  const dir = dirname(file);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const temp = join(dir, `.${basename(file)}.tmp`);
   const fd = openSync(temp, "wx", 0o600);
   try {
     const pairs = readDictionary(file);

@@ -119,6 +119,21 @@ in
           fi
         '';
 
+        ompVocabulary = lib.mkIf aiCfg.local.parakeet.enable (
+          hmLib.dag.entryAfter [ "linkGeneration" ] ''
+            legacy="$HOME/${agentDir}/dictation.json"
+            vocabulary=${lib.escapeShellArg aiCfg.memory.dataDir}/vocabulary
+            if [[ -f "$legacy" ]]; then
+              if [[ -e "$vocabulary/dictation.json" ]]; then
+                echo "Both dictionaries exist. Merge $legacy into $vocabulary/dictation.json manually." >&2
+              else
+                run mkdir -p -m 700 "$vocabulary"
+                run mv -n "$legacy" "$vocabulary/dictation.json"
+              fi
+            fi
+          ''
+        );
+
         ompMcp = lib.mkIf (aiCfg.mcpServers != { }) (mkMutableConfig {
           path = "${hmCfg.home.homeDirectory}/${agentDir}/mcp.json";
           format = "json";
