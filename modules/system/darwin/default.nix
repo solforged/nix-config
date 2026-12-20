@@ -5,5 +5,6 @@
     ./dock.nix
     ./headless.nix
     ./homebrew.nix
+    ./wallpaper.nix
   ];
 }

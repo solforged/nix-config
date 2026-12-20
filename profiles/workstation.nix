@@ -22,6 +22,7 @@
       desktop.enable = lib.mkDefault true;
       dock.enable = lib.mkDefault true;
       homebrew.enable = lib.mkDefault true;
+      wallpaper.enable = lib.mkDefault true;
     };
   };
 }
