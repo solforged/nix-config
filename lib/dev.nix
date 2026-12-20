@@ -12,14 +12,20 @@ let
 
   # `nix flake check` skips host configurations built for other systems, so
   # instantiate every host's toplevel here. Evaluates only; builds nothing.
-  hostEvals = lib.mapAttrs' (
-    name: host:
-    lib.nameValuePair "eval-${name}" (
-      pkgs.writeText "eval-${name}" (
-        builtins.unsafeDiscardStringContext host.config.system.build.toplevel.drvPath
+  hostEvals =
+    lib.mapAttrs' (
+      name: host:
+      lib.nameValuePair "eval-${name}" (
+        pkgs.writeText "eval-${name}" (
+          builtins.unsafeDiscardStringContext host.config.system.build.toplevel.drvPath
+        )
       )
-    )
-  ) (self.nixosConfigurations // self.darwinConfigurations);
+    ) (self.nixosConfigurations // self.darwinConfigurations)
+    // {
+      eval-installer-iso = pkgs.writeText "eval-installer-iso" (
+        builtins.unsafeDiscardStringContext self.packages.x86_64-linux.installer-iso.drvPath
+      );
+    };
 
   # Evaluate every project template devShell offline against our pinned nixpkgs.
   templateEvals = lib.mapAttrs' (

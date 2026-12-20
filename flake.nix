@@ -88,10 +88,18 @@
 
       # Vale with the LLMTics style; other repos can add it to their devShell
       # and opt in with `BasedOnStyles = LLMTics` in .vale.ini.
-      packages = lib.mapAttrs (_: s: {
-        inherit (s.prose) vale;
-        vale-style-llmtics = s.prose.style;
-      }) perSystem;
+      packages = lib.mapAttrs (
+        system: s:
+        {
+          inherit (s.prose) vale;
+          vale-style-llmtics = s.prose.style;
+        }
+        // lib.optionalAttrs (system == "x86_64-linux") {
+          installer-iso = import ./lib/installer-iso.nix {
+            inherit inputs self system;
+          };
+        }
+      ) perSystem;
 
       devShells = lib.mapAttrs (_: s: {
         default = s.dev.devShell;

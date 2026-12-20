@@ -28,7 +28,7 @@ Reboot into UEFI firmware setup and open Secure Boot > Key Management:
 
 1. Select Restore Factory Keys so `dbx` (revocation database) is populated.
 2. Delete only the Platform Key (PK) so the firmware enters Setup Mode while keeping `dbx` intact.
-3. Save and boot the NixOS installer ISO.
+3. Save and boot the NixOS installer ISO. For `amarna` (MediaTek MT7927 Wi-Fi 7 and RTX PRO 6000 Blackwell), build `packages.x86_64-linux.installer-iso` on demand with the `Build installer ISO` GitHub Actions workflow.
 
 From a root shell on the live ISO, confirm the NVMe device matches `hosts/amarna/disko.nix` (`ls -l /dev/disk/by-id/nvme-*`) and mount the USB backup or staging drive outside `/mnt` (for example `/media/usb`), because `disko` mounts the new system under `/mnt`.
 

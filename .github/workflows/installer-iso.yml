@@ -1,0 +1,40 @@
+name: Build installer ISO
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build amarna installer ISO (x86_64-linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - uses: actions/checkout@v7.0.1
+
+      - uses: DeterminateSystems/determinate-nix-action@v3.25.0
+        with:
+          extra-conf: |
+            extra-substituters = https://cache.numtide.com
+            extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+
+      - name: Build installer ISO
+        run: |
+          nix build .#packages.x86_64-linux.installer-iso --out-link result-iso
+          mkdir -p dist
+          iso_file="$(find result-iso/iso -maxdepth 1 -name '*.iso' -print -quit)"
+          cp "$iso_file" dist/
+          (cd dist && sha256sum "$(basename "$iso_file")" > "$(basename "$iso_file").sha256")
+          ls -lh dist/
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: amarna-installer-iso
+          path: dist/*
+          retention-days: 7
