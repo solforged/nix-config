@@ -9,13 +9,15 @@ export NIX_CONFIG="extra-experimental-features = nix-command flakes"
 usage() {
     cat <<'EOF'
 Usage:
-  provision backup <dir>           On the old system: archive home and service state to <dir>.
-  provision install <dir> [host]   From the NixOS ISO, as root: erase, encrypt, restore, install.
-  provision enroll [host]          From the NixOS ISO, as root: redo the end of an install (login
-                                   password, YubiKeys, recovery key) on the installed disk.
-  provision finish [host]          On the new system, once Secure Boot enforces: bind the TPM.
+  provision backup <dir>                         On the old system: archive home and service state to <dir>.
+  provision install <dir> [host]                 From the NixOS ISO, as root: erase, encrypt, restore, install.
+  provision install --fresh [--stage <dir>] [host]
+                                                 From the NixOS ISO, as root: fresh install with no backup archive.
+  provision enroll [host]                        From the NixOS ISO, as root: redo the end of an install (login
+                                                 password, YubiKeys, recovery key) on the installed disk.
+  provision finish [host]                        On the new system, once Secure Boot enforces: bind the TPM.
 
-<dir> is a mounted USB drive (ext4 or exFAT).
+<dir> is a mounted USB drive (ext4 or exFAT) or staging directory outside /mnt.
 [host] defaults to amarna for install/enroll and the current hostname for finish.
 EOF
 }
@@ -101,16 +103,28 @@ write_keyfile() {
     (umask 077 && printf '%s' "$2" >"$keyfile")
 }
 
+# Resolve the expected offline Tern tarball filename if the target host installs
+# pkgs.nix-config-tern (pkgs.requireFile), or return an empty string otherwise.
+resolve_required_tern() {
+    local host=$1
+    nix eval --raw "$FLAKE#nixosConfigurations.$host.config.my.tern" \
+        --apply 't:
+            if (t.enable or false) && (t.package or null) != null then
+              t.package.src.name or ""
+            else
+              ""'
+}
+
 # Pre-stage invite-only Linux Tern tarballs into /mnt/nix/store so nixos-install
 # satisfies pkgs.nix-config-tern (pkgs.requireFile) offline.
 stage_tern_tarballs() {
     local dir=$1 user=$2 staged=0 tarball
     local candidates=()
     shopt -s nullglob
-    candidates=(
-        "$dir"/Tern-*-linux-x86_64.tar.gz
-        "/mnt/home/$user/.local/share/nix-config/archives"/Tern-*-linux-x86_64.tar.gz
-    )
+    if [ -n "$dir" ]; then
+        candidates+=("$dir"/Tern-*-linux-x86_64.tar.gz)
+    fi
+    candidates+=("/mnt/home/$user/.local/share/nix-config/archives"/Tern-*-linux-x86_64.tar.gz)
     shopt -u nullglob
     for tarball in "${candidates[@]}"; do
         echo "Pre-staging $tarball into /mnt/nix/store"
@@ -118,7 +132,7 @@ stage_tern_tarballs() {
         staged=1
     done
     if [ "$staged" -eq 0 ]; then
-        echo "Note: no Tern-*-linux-x86_64.tar.gz found in $dir or restored home archives."
+        echo "Note: no Tern-*-linux-x86_64.tar.gz found in staged or restored archives."
     fi
 }
 
@@ -154,13 +168,20 @@ configure_target() {
     echo "Set the login password for $user:"
     until nixos-enter --root /mnt -c "passwd $user"; do echo "Try again."; done
 
+    local finish_flake="github:solforged/nix-config"
+    if [ -d "/mnt/home/$user/src/nix-config" ]; then
+        # Printed literally as a command to run after logging in as $user.
+        # shellcheck disable=SC2088
+        finish_flake='~/src/nix-config'
+    fi
+
     cat <<EOF
 
 Installed. Remove the USB drive and reboot. Then:
   1. Unlock with the passphrase or a YubiKey. On this first boot the system
      creates its Secure Boot keys and reboots by itself; systemd-boot then
      enrolls them, and the firmware may reboot once more.
-  2. Log in and run: nix run ~/src/nix-config#provision -- finish
+  2. Log in and run: nix run $finish_flake#provision -- finish
 EOF
 }
 
@@ -199,12 +220,60 @@ cmd_backup() {
 }
 
 cmd_install() {
-    local dir=$1 host=$2 archive luks_info disk luks_dev password_file user
+    local fresh=0 stage_dir="" dir="" host="amarna" archive="" required_tern=""
+    local luks_info disk luks_dev password_file user
     local fna ses reply pass1 pass2 install_nix_config
+    local positional=()
+
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --fresh)
+                fresh=1
+                shift
+                ;;
+            --stage)
+                [ $# -ge 2 ] || bad_usage
+                stage_dir=$2
+                shift 2
+                ;;
+            --stage=*)
+                stage_dir=${1#--stage=}
+                shift
+                ;;
+            -*)
+                bad_usage
+                ;;
+            *)
+                positional+=("$1")
+                shift
+                ;;
+        esac
+    done
+
+    if [ "$fresh" -eq 1 ]; then
+        [ "${#positional[@]}" -le 1 ] || bad_usage
+        if [ "${#positional[@]}" -eq 1 ]; then
+            host=${positional[0]}
+        fi
+    else
+        [ -z "$stage_dir" ] || bad_usage
+        [ "${#positional[@]}" -ge 1 ] && [ "${#positional[@]}" -le 2 ] || bad_usage
+        dir=${positional[0]}
+        stage_dir=$dir
+        if [ "${#positional[@]}" -eq 2 ]; then
+            host=${positional[1]}
+        fi
+    fi
+
     [ "$(id -u)" -eq 0 ] || die "run as root from the NixOS installer"
-    archive="$dir/$host-backup.tar.zst"
-    [ -f "$archive" ] || die "no $archive (run 'provision backup' on the old system)"
-    case "$(realpath "$dir")" in /mnt | /mnt/*) die "mount the backup outside /mnt, which disko uses" ;; esac
+    if [ "$fresh" -eq 0 ]; then
+        archive="$dir/$host-backup.tar.zst"
+        [ -f "$archive" ] || die "no $archive (run 'provision backup' on the old system, or pass --fresh)"
+        case "$(realpath "$dir")" in /mnt | /mnt/*) die "mount the backup outside /mnt, which disko uses" ;; esac
+    elif [ -n "$stage_dir" ]; then
+        [ -d "$stage_dir" ] || die "staging directory $stage_dir does not exist"
+        case "$(realpath "$stage_dir")" in /mnt | /mnt/*) die "place staged files outside /mnt, which disko uses" ;; esac
+    fi
 
     # Every check runs before anything is erased.
     [ "$(efi_var SetupMode)" = 1 ] ||
@@ -217,8 +286,15 @@ cmd_install() {
     disk=$(jq -r .disk <<<"$luks_info")
     luks_dev=$(jq -r .luksDev <<<"$luks_info")
     password_file=$(jq -r .passwordFile <<<"$luks_info")
-    user=$(nix eval --raw --file "$FLAKE/hosts" "$host.user")
+    user=$(nix eval --raw "$FLAKE#nixosConfigurations.$host.config.my.identity.user")
     [ -b "$disk" ] || die "$disk does not exist"
+
+    if [ "$fresh" -eq 1 ]; then
+        required_tern=$(resolve_required_tern "$host")
+        if [ -n "$required_tern" ] && { [ -z "$stage_dir" ] || [ ! -f "$stage_dir/$required_tern" ]; }; then
+            die "missing $required_tern: pass --stage <dir> containing $required_tern before erasing $disk"
+        fi
+    fi
 
     lsblk -o NAME,SIZE,MODEL "$disk"
     read -rp "Erase $disk and install $host? Type the host name to continue: " reply
@@ -243,10 +319,12 @@ cmd_install() {
 
     disko --mode destroy,format,mount --yes-wipe-all-disks --flake "$FLAKE#$host"
 
-    echo "Restoring $archive"
-    zstd -dc "$archive" | tar --numeric-owner --acls --xattrs -xpf - -C /mnt
+    if [ "$fresh" -eq 0 ]; then
+        echo "Restoring $archive"
+        zstd -dc "$archive" | tar --numeric-owner --acls --xattrs -xpf - -C /mnt
+    fi
 
-    stage_tern_tarballs "$dir" "$user"
+    stage_tern_tarballs "$stage_dir" "$user"
     install_nix_config=$(resolve_host_nix_config "$host")
 
     # Unsigned on this boot; Lanzaboote generates and enrolls keys on the next.
@@ -260,7 +338,7 @@ cmd_enroll() {
     luks_info=$(resolve_disko_luks "$host")
     luks_dev=$(jq -r .luksDev <<<"$luks_info")
     password_file=$(jq -r .passwordFile <<<"$luks_info")
-    user=$(nix eval --raw --file "$FLAKE/hosts" "$host.user")
+    user=$(nix eval --raw "$FLAKE#nixosConfigurations.$host.config.my.identity.user")
     read -rsp "LUKS passphrase: " pass
     echo
     write_keyfile "$password_file" "$pass"
@@ -302,8 +380,8 @@ case "${1:-}" in
         cmd_backup "$2"
         ;;
     install)
-        [ $# -ge 2 ] && [ $# -le 3 ] || bad_usage
-        cmd_install "$2" "${3:-amarna}"
+        shift
+        cmd_install "$@"
         ;;
     enroll)
         [ $# -le 2 ] || bad_usage

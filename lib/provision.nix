@@ -18,7 +18,7 @@ pkgs.writeShellApplication {
     pkgs.zstd
   ];
   text = ''
-    FLAKE=${self}
+    FLAKE=''${FLAKE:-${self}}
   ''
   + builtins.readFile ./provision.sh;
 }
