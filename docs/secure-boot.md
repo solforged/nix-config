@@ -1,0 +1,76 @@
+# Bare-metal NixOS provisioning and Secure Boot
+
+Bare-metal NixOS hosts (`amarna`) install through `nix run .#provision` (`lib/provision.nix` and `lib/provision.sh`). The flow pairs `hosts/amarna/disko.nix` with `modules/system/nixos/secure-boot.nix` (Lanzaboote) so disk encryption, UEFI Secure Boot, and TPM2 unlock bind cleanly from the first boot.
+
+## Disk layout and trust model
+
+`hosts/amarna/disko.nix` partitions the target NVMe drive into a 1 GiB FAT32 `ESP` (`/boot`, `umask=0077`) and a LUKS2 `cryptroot` volume formatted with Btrfs subvolumes `@` (`/`), `@home` (`/home`), `@nix` (`/nix`), and `@log` (`/var/log`) mounted with `compress=zstd,noatime`.
+
+`crypttabExtraOpts` sets `tpm2-measure-pcr=yes` and `tpm2-device=auto`. Unlocking `cryptroot` measures the volume key into PCR 15, so sealing the TPM2 unlock slot to `PCR 7` (Secure Boot state) and `PCR 15 = 0` prevents a swapped root volume from replaying the TPM policy.
+
+`modules/system/nixos/secure-boot.nix` replaces stock `systemd-boot` with Lanzaboote (`/var/lib/sbctl`), generates signing keys automatically on first boot, and enrolls them alongside Microsoft's keys (needed for NVIDIA GPU option ROMs). `modules/system/nixos/hardening.nix` also sets `security.protectKernelImage = true` so `kexec` cannot load an unsigned kernel past Secure Boot.
+
+## Step 1: Back up the existing system
+
+Mount an external USB drive formatted as `ext4` or `exFAT` (not FAT32, which caps files at 4 GiB) and run:
+
+```sh
+nix run ~/src/nix-config#provision -- backup /mnt/usb
+```
+
+`provision backup` creates `<host>-backup.tar.zst` containing `/home/<user>` (excluding `.cache`, Steam, containers, and Trash), `/var/lib/tailscale`, and any `/etc/nix-config/*-smb.cred` files.
+
+If the host enables `my.tern.enable`, copy `Tern-<version>-linux-x86_64.tar.gz` to the root of the USB drive (or into `~/.local/share/nix-config/archives/` before running backup). `provision install` pre-stages that tarball into `/mnt/nix/store` so `pkgs.nix-config-tern` (`pkgs.requireFile`) builds offline during `nixos-install`.
+
+## Step 2: Prepare UEFI firmware
+
+Reboot into UEFI firmware setup and open Secure Boot > Key Management:
+
+1. Select Restore Factory Keys so `dbx` (revocation database) is populated.
+2. Delete only the Platform Key (PK) so the firmware enters Setup Mode while keeping `dbx` intact.
+3. Save and boot the NixOS installer ISO.
+
+From a root shell on the live ISO, confirm the NVMe device matches `hosts/amarna/disko.nix` (`ls -l /dev/disk/by-id/nvme-*`) and mount the USB backup drive outside `/mnt` (for example `/media/usb`), because `disko` mounts the new system under `/mnt`.
+
+## Step 3: Erase, restore, and install
+
+Run the installer from the live ISO as root:
+
+```sh
+nix run github:solforged/nix-config#provision -- install /media/usb amarna
+```
+
+Before touching the disk, `provision install` verifies `SetupMode = 1`, non-empty `dbx`, `/dev/tpmrm0`, the backup archive, and the target block device derived from `disko.devices.disk`. After confirmation and LUKS passphrase entry (held on installer tmpfs and shredded on exit), it performs these steps in order:
+
+1. Runs `nvme format` cryptographic erase (falling back to user-data erase if the drive does not advertise crypto erase) so remapped flash retains no old plaintext.
+2. Partitions, encrypts, formats, and mounts the disk through `disko`.
+3. Restores `<host>-backup.tar.zst` into `/mnt` with numeric owners, ACLs, and extended attributes preserved.
+4. Pre-stages any Linux Tern tarball into `/mnt/nix/store` and runs `nixos-install --flake ... --no-root-passwd --no-channel-copy` using the host's configured binary caches.
+5. Prompts to enroll one or more YubiKey FIDO2 disk-unlock slots and creates a LUKS recovery key (store it in 1Password or offline).
+6. Runs `userborn` inside `/mnt` and prompts for the login password of the primary user.
+
+## Step 4: Enroll Secure Boot keys on first boot
+
+Remove the USB drive and reboot, unlocking `cryptroot` with the LUKS passphrase or an enrolled YubiKey. On this first boot, Lanzaboote generates keys under `/var/lib/sbctl` and reboots automatically so `systemd-boot` enrolls them into the firmware while Setup Mode is active; the firmware may reboot once more.
+
+If `SetupMode` becomes `0` while `SecureBoot` remains `0`, enter UEFI setup and change the Secure Boot OS Type to Windows UEFI mode.
+
+## Step 5: Bind TPM2 unlock
+
+Log in to the booted system and finish TPM enrollment:
+
+```sh
+nix run ~/src/nix-config#provision -- finish
+```
+
+`provision finish` checks that `SecureBoot = 1` and `SetupMode = 0`, runs `sudo sbctl verify`, and runs `systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-with-pin=yes --tpm2-pcrs="7+15:sha256=0000...0000"` against the LUKS partition. From the next boot, the disk unlocks with the chosen TPM PIN.
+
+## Re-enrollment and recovery
+
+If `nixos-install` completed but YubiKey, recovery key, or password setup was interrupted, boot the NixOS ISO and rerun only the final stage without wiping the disk:
+
+```sh
+nix run github:solforged/nix-config#provision -- enroll amarna
+```
+
+After a UEFI firmware update or Secure Boot database change invalidates PCR 7, unlock the disk with the fallback LUKS passphrase, an enrolled YubiKey, or the recovery key, then rerun `nix run ~/src/nix-config#provision -- finish` to reseal the TPM2 slot.
