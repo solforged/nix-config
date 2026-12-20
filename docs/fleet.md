@@ -24,7 +24,7 @@ Each profile sets defaults with `lib.mkDefault` so any host can override individ
 | `profiles/base.nix` | Core shell and tooling (`cli`, `fnox`, `fonts`, `git`, `neovim`, `nh`, `ssh`, `sudo`, `tailnetSsh`, `zsh`) |
 | `profiles/workstation.nix` | Interactive desktop stack (`ghostty`, `tern`, `onePassword` desktop and SSH agent, `tailscale`, `workstationApps`, `yubikey`, plus `darwin.{desktop,dock,homebrew}` on macOS) |
 | `profiles/headless.nix` | Always-on server defaults (`onePassword` CLI only, `tailscale.mode = "daemon"`, macOS headless power settings) |
-| `profiles/agents.nix` | Coding agent stack (`my.ai.enable`: `omp`, `agy`, `claude-code`, `ovnfs`, shared `AGENTS.md`, skills, hooks, Vale post-edit lint, `fnox` MCP) |
+| `profiles/agents.nix` | Coding agent stack (`my.ai.enable`: `omp`, `agy`, `claude-code`, `ovnfs`, `memo`, shared `AGENTS.md`, skills, hooks, Vale post-edit lint, `fnox` MCP) |
 | `profiles/personal.nix` | Personal apps (`workstationApps.personal`) and signed-push enforcement (`git.requireSignedPush`) |
 
 ## Module layout and conventions
@@ -36,7 +36,7 @@ modules/
 ├── base/         # nixpkgs overlay, Home Manager wiring, nh, theme, fonts
 ├── shell/        # cli (jj, lazygit, tealdeer, navi, hk, uv), git, ssh, zsh
 ├── editors/      # neovim (colocated LazyVim Lua tree)
-├── ai/           # AGENTS.md, hooks, skills, vale, antigravity, claude-code, omp, ovnfs
+├── ai/           # AGENTS.md, hooks, skills, vale, antigravity, claude-code, memory, omp, ovnfs
 ├── apps/         # ghostty, tern, workstation, media, gaming
 ├── security/     # 1password, secrets (fnox + age-se), sudo, yubikey
 ├── services/     # tailscale, tailnet-ssh, auto-update

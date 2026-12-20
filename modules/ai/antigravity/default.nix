@@ -40,8 +40,8 @@ in
             recursive = true;
           }
         ) aiCfg.skills
-        // lib.optionalAttrs (aiCfg.instructions != null) {
-          ".gemini/AGENTS.md".source = aiCfg.instructions;
+        // lib.optionalAttrs (aiCfg.renderedInstructions != null) {
+          ".gemini/AGENTS.md".source = aiCfg.renderedInstructions;
         };
 
       activation = {
@@ -57,6 +57,16 @@ in
           path = "${hmCfg.home.homeDirectory}/.gemini/config/hooks.json";
           format = "json";
           overridesFiles = [ ./hooks.json ];
+          overrides = lib.optionalAttrs aiCfg.memory.enable {
+            memory-wake.SessionStart = [
+              {
+                type = "command";
+                command = "~/.local/bin/nix-config-memory-wake --harness agy";
+                timeout = 10;
+              }
+            ];
+          };
+          pruneKeys = lib.optional (!aiCfg.memory.enable) "memory-wake";
           mode = "600";
         };
 

@@ -24,7 +24,8 @@ let
     "muse-glimmer.ts"
     "nous-portal.ts"
     "pty-pager-guard.ts"
-  ];
+  ]
+  ++ lib.optional aiCfg.memory.enable "memory-wake.ts";
 
   themeDir = "${themeCfg.source}/omp";
   themeFiles = lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".json" name) (
@@ -83,8 +84,8 @@ in
           "${agentDir}/rules/python-inline-quote-escape.md".source = ./rules/python-inline-quote-escape.md;
           "${agentDir}/commands/grill-me.md".source = ./commands/grill-me.md;
         }
-        // lib.optionalAttrs (aiCfg.instructions != null) {
-          "${agentDir}/AGENTS.md".source = aiCfg.instructions;
+        // lib.optionalAttrs (aiCfg.renderedInstructions != null) {
+          "${agentDir}/AGENTS.md".source = aiCfg.renderedInstructions;
         };
 
       activation = {

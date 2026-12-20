@@ -317,6 +317,26 @@
         "type": "github"
       }
     },
+    "memory-wiki": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797729652,
+        "narHash": "sha256-PeV8v24DK47lhXPVYNIghlJIMRiPs3KP9WO9jdggplk=",
+        "owner": "solforged",
+        "repo": "memory-wiki",
+        "rev": "8b43314e042b4bc62fe5d25cb9a35d1b4e50212f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "solforged",
+        "repo": "memory-wiki",
+        "type": "github"
+      }
+    },
     "nix": {
       "inputs": {
         "bdwgc": "bdwgc",
@@ -499,6 +519,7 @@
         "home-manager": "home-manager",
         "lanzaboote": "lanzaboote",
         "llm-agents": "llm-agents",
+        "memory-wiki": "memory-wiki",
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs_4",

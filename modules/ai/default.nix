@@ -17,6 +17,7 @@ in
   imports = [
     ./antigravity
     ./claude-code
+    ./memory
     ./omp
     ./ovnfs
     ./vale
@@ -29,6 +30,26 @@ in
       type = lib.types.nullOr lib.types.path;
       default = ./AGENTS.md;
       description = "Global agent instructions file wired to all enabled harnesses.";
+    };
+
+    extraInstructions = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = "Additional Markdown sections appended to global agent instructions.";
+    };
+
+    renderedInstructions = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      internal = true;
+      readOnly = true;
+      default =
+        if cfg.instructions == null then
+          null
+        else if cfg.extraInstructions == "" then
+          cfg.instructions
+        else
+          pkgs.writeText "AGENTS.md" (builtins.readFile cfg.instructions + "\n" + cfg.extraInstructions);
+      description = "Composed global agent instructions file consumed by harness modules.";
     };
 
     skills = lib.mkOption {
@@ -59,6 +80,7 @@ in
       my.ai = {
         antigravity.enable = lib.mkDefault true;
         claudeCode.enable = lib.mkDefault true;
+        memory.enable = lib.mkDefault true;
         omp.enable = lib.mkDefault true;
         ovnfs.enable = lib.mkDefault true;
         vale.enable = lib.mkDefault true;
@@ -72,8 +94,8 @@ in
           ".local/bin/nix-config-agent-statusline".source = lib.getExe hooks.statusLine;
           ".local/bin/nix-config-vale-post-edit".source = lib.getExe hooks.valePostEdit;
         }
-        // lib.optionalAttrs (cfg.instructions != null) {
-          ".agents/AGENTS.md".source = cfg.instructions;
+        // lib.optionalAttrs (cfg.renderedInstructions != null) {
+          ".agents/AGENTS.md".source = cfg.renderedInstructions;
         };
       };
     })

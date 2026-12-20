@@ -2,6 +2,7 @@
   self,
   nixpkgs,
   pkgs,
+  memory-wiki,
   prose ? import ./vale.nix { inherit pkgs; },
 }:
 let
@@ -327,6 +328,8 @@ in
           done
           touch "$out"
         '';
+
+    memory-tests = memory-wiki.packages.${pkgs.stdenv.hostPlatform.system}.default;
   }
   // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
     vm-security = pkgs.testers.runNixOSTest {

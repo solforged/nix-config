@@ -26,6 +26,7 @@ let
     "~/.config/git/guard"
   ]
   ++ lib.optionals host.isDarwin [
+    "~/.obsidian-headless"
     "~/Library/Application Support/BraveSoftware"
     "~/Library/Application Support/Chromium"
     "~/Library/Application Support/Google/Chrome"
@@ -38,6 +39,7 @@ let
     "~/.config/Signal"
     "~/.config/chromium"
     "~/.config/google-chrome"
+    "~/.config/obsidian-headless"
     "~/.gnupg"
     "~/.local/share/gnupg"
     "~/.local/share/keyrings"
@@ -67,12 +69,14 @@ let
       filesystem = {
         denyRead = secretFiles ++ secretDirs;
       }
-      // lib.optionalAttrs aiCfg.ovnfs.enable {
-        allowWrite = [
-          "~/checkouts"
-          "~/.local/state/ovnfs/git"
-          "~/.local/state/ovnfs/bases"
-        ];
+      // lib.optionalAttrs (aiCfg.ovnfs.enable || aiCfg.memory.enable) {
+        allowWrite =
+          lib.optionals aiCfg.ovnfs.enable [
+            "~/checkouts"
+            "~/.local/state/ovnfs/git"
+            "~/.local/state/ovnfs/bases"
+          ]
+          ++ lib.optional aiCfg.memory.enable aiCfg.memory.dataDir;
       };
     }
     // lib.optionalAttrs aiCfg.ovnfs.enable {
@@ -86,6 +90,19 @@ let
               type = "command";
               command = "~/.local/bin/nix-config-diff-budget-stop --harness claude";
               timeout = 5;
+            }
+          ];
+        }
+      ];
+    }
+    // lib.optionalAttrs aiCfg.memory.enable {
+      SessionStart = [
+        {
+          hooks = [
+            {
+              type = "command";
+              command = "~/.local/bin/nix-config-memory-wake --harness claude";
+              timeout = 10;
             }
           ];
         }
@@ -158,8 +175,8 @@ in
             recursive = true;
           }
         ) aiCfg.skills
-        // lib.optionalAttrs (aiCfg.instructions != null) {
-          ".claude/CLAUDE.md".source = aiCfg.instructions;
+        // lib.optionalAttrs (aiCfg.renderedInstructions != null) {
+          ".claude/CLAUDE.md".source = aiCfg.renderedInstructions;
         };
 
       activation.claudeCodeSettings = mkMutableConfig {

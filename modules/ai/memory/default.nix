@@ -1,0 +1,117 @@
+{
+  config,
+  host,
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.my.ai.memory;
+  hmCfg = config.home-manager.users.${host.user};
+
+  wakeHookBin = pkgs.writeShellApplication {
+    name = "nix-config-memory-wake";
+    runtimeInputs = [ cfg.package ];
+    text = ''
+      export MEMORY_DIR=${lib.escapeShellArg cfg.dataDir}
+      exec memo hook "$@"
+    '';
+  };
+
+  obsidianSyncBin = pkgs.writeShellApplication {
+    name = "nix-config-obsidian-sync";
+    runtimeInputs = [ cfg.obsidianSync.package ];
+    text = ''
+      vault=${lib.escapeShellArg cfg.dataDir}
+      if [ ! -d "$vault" ] || ! ob sync-status --path "$vault" >/dev/null 2>&1; then
+        exit 0
+      fi
+      exec ob sync --path "$vault" --continuous
+    '';
+  };
+in
+{
+  options.my.ai.memory = {
+    enable = lib.mkEnableOption "OKF v0.3 personal knowledge wiki (memo CLI, adaptive wake hooks, and headless Obsidian Sync)";
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = inputs.memory-wiki.packages.${host.system}.default;
+      defaultText = lib.literalExpression "inputs.memory-wiki.packages.\${host.system}.default";
+      description = "Compiled memo CLI package from the memory-wiki flake.";
+    };
+
+    dataDir = lib.mkOption {
+      type = lib.types.str;
+      default = "${hmCfg.home.homeDirectory}/wiki";
+      defaultText = lib.literalExpression ''"''${config.home-manager.users.''${host.user}.home.homeDirectory}/wiki"'';
+      description = "Directory holding the OKF v0.3 Markdown vault (index.md, user.md, now.md, daily/, concepts).";
+    };
+
+    obsidianSync = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Install obsidian-headless (ob) and configure a per-user continuous
+          Obsidian Sync daemon targeting dataDir. Activates automatically once
+          `ob login` and `ob sync-setup` have been run on the host; disable the
+          Obsidian desktop app's built-in Sync plugin for the same folder to
+          avoid competing sync engines.
+        '';
+      };
+
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = pkgs.obsidian-headless;
+        defaultText = lib.literalExpression "pkgs.obsidian-headless";
+        description = "Obsidian Headless CLI package (ob).";
+      };
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    my.ai.extraInstructions = builtins.readFile ./instructions.md;
+
+    home-manager.users.${host.user} = lib.mkMerge [
+      {
+        home = {
+          packages = [ cfg.package ] ++ lib.optional cfg.obsidianSync.enable cfg.obsidianSync.package;
+
+          sessionVariables.MEMORY_DIR = cfg.dataDir;
+
+          file.".local/bin/nix-config-memory-wake".source = lib.getExe wakeHookBin;
+        };
+      }
+      (lib.mkIf (cfg.obsidianSync.enable && host.isDarwin) {
+        launchd.agents.obsidian-sync = {
+          enable = true;
+          config = {
+            ProgramArguments = [ (lib.getExe obsidianSyncBin) ];
+            RunAtLoad = true;
+            KeepAlive.SuccessfulExit = false;
+            ThrottleInterval = 30;
+            StandardOutPath = "${hmCfg.xdg.stateHome}/obsidian-sync.log";
+            StandardErrorPath = "${hmCfg.xdg.stateHome}/obsidian-sync.log";
+          };
+        };
+      })
+      (lib.mkIf (cfg.obsidianSync.enable && host.isNixos) {
+        systemd.user.services.obsidian-sync = {
+          Unit = {
+            Description = "Continuous headless Obsidian Sync for OKF memory vault";
+            After = [ "network-online.target" ];
+            ConditionPathExists = "${hmCfg.xdg.configHome}/obsidian-headless/auth_token";
+          };
+          Service = {
+            ExecStart = lib.getExe obsidianSyncBin;
+            Restart = "on-failure";
+            RestartSec = 30;
+          };
+          Install.WantedBy = [ "default.target" ];
+        };
+      })
+    ];
+  };
+}
