@@ -1,0 +1,14 @@
+[global]
+disable = [
+  "MD013", # Line length: prose and tables wrap in editors and viewers
+]
+
+# OKF v0.3 root index.md carries a frontmatter title alongside its body H1.
+[MD025]
+front-matter-title = ""
+
+[MD063]
+enabled = true
+style = "sentence-case"
+preserve-cased-words = true
+sentence-case-restart-after = [":"]

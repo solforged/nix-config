@@ -20,14 +20,26 @@ export function parseValePath(argv) {
   return idx >= 0 && argv[idx + 1] ? argv[idx + 1] : "vale";
 }
 
-function findConfig(startDir) {
-  for (let dir = startDir; ; dir = dirname(dir)) {
+export function findConfig(file, env = process.env) {
+  for (let dir = dirname(file); ; dir = dirname(dir)) {
     for (const name of CONFIG_NAMES) {
       const candidate = join(dir, name);
-      if (existsSync(candidate)) return candidate;
+      if (existsSync(candidate)) return { configPath: candidate, cwd: dir };
     }
-    if (dir === parse(dir).root) return null;
+    if (dir === parse(dir).root) break;
   }
+
+  // Fall back to the wiki Vale config for curated pages under $MEMORY_DIR
+  // (skipping raw daily/ scratch logs).
+  const memDir = env.MEMORY_DIR ? resolve(env.MEMORY_DIR) : "";
+  const memCfg = env.MEMO_VALE_CONFIG || "";
+  if (memDir && memCfg && existsSync(memCfg)) {
+    const rel = relative(memDir, resolve(file));
+    const inVault = rel !== "" && !rel.startsWith("..") && !rel.startsWith("/");
+    const inDaily = rel === "daily" || rel.startsWith("daily/") || rel.startsWith("daily\\");
+    if (inVault && !inDaily) return { configPath: memCfg, cwd: memDir };
+  }
+  return null;
 }
 
 export function defaultEnv(env = process.env, home = homedir()) {
@@ -40,10 +52,10 @@ export function defaultEnv(env = process.env, home = homedir()) {
 }
 
 // Returns alerts, or throws on a Vale runtime/config error (exit >= 2).
-function lint(vale, configPath, { file, text, ext }) {
+function lint(vale, { configPath, cwd }, { file, text, ext }) {
   const args = [`--config=${configPath}`, "--output=JSON", "--minAlertLevel=warning", "--no-exit"];
   const opts = {
-    cwd: dirname(configPath),
+    cwd,
     env: defaultEnv(),
     encoding: "utf8",
     timeout: 8_000,
@@ -76,15 +88,15 @@ function main() {
   const file = event.tool_input?.file_path;
   if (!file || !PROSE_EXT.has(extname(file).toLowerCase()) || !existsSync(file)) return 0;
 
-  const configPath = findConfig(dirname(file));
-  if (!configPath) return 0;
+  const found = findConfig(file);
+  if (!found) return 0;
 
   let added;
   try {
-    const after = lint(vale, configPath, { file });
+    const after = lint(vale, found, { file });
     if (after.length === 0) return 0;
     const original = event.tool_response?.originalFile;
-    const before = original ? lint(vale, configPath, { text: original, ext: extname(file) }) : [];
+    const before = original ? lint(vale, found, { text: original, ext: extname(file) }) : [];
     added = introduced(before, after);
   } catch (err) {
     // Broken config or missing binary: tell the user, don't derail the agent.
@@ -99,7 +111,7 @@ function main() {
   const more = added.length > shown.length ? [`  …and ${added.length - shown.length} more`] : [];
   process.stderr.write(
     [
-      `Vale flagged prose this edit introduced in ${relative(dirname(configPath), file)}:`,
+      `Vale flagged prose this edit introduced in ${relative(found.cwd, file)}:`,
       ...shown,
       ...more,
       "Rewrite the flagged passages so the pattern is gone, not reworded around the rule.",

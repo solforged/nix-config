@@ -10,9 +10,33 @@ let
   cfg = config.my.ai.memory;
   hmCfg = config.home-manager.users.${host.user};
 
+  rumdlConfig = ./rumdl.toml;
+  valeConfig = ./vale.ini;
+  typosConfig = ../../../.typos.toml;
+
+  linterPath = lib.makeBinPath [
+    pkgs.nix-config-vale
+    pkgs.rumdl
+    pkgs.typos
+  ];
+
+  wrappedMemo = pkgs.symlinkJoin {
+    name = "memo-with-linters";
+    paths = [ cfg.package ];
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    postBuild = ''
+      wrapProgram "$out/bin/memo" \
+        --suffix PATH : ${lib.escapeShellArg linterPath} \
+        --set-default MEMO_RUMDL_CONFIG ${lib.escapeShellArg "${rumdlConfig}"} \
+        --set-default MEMO_VALE_CONFIG ${lib.escapeShellArg "${valeConfig}"} \
+        --set-default MEMO_TYPOS_CONFIG ${lib.escapeShellArg "${typosConfig}"}
+    '';
+    meta.mainProgram = "memo";
+  };
+
   wakeHookBin = pkgs.writeShellApplication {
     name = "nix-config-memory-wake";
-    runtimeInputs = [ cfg.package ];
+    runtimeInputs = [ wrappedMemo ];
     text = ''
       export MEMORY_DIR=${lib.escapeShellArg cfg.dataDir}
       exec memo hook "$@"
@@ -49,6 +73,14 @@ in
       description = "Directory holding the OKF v0.3 Markdown vault (index.md, user.md, now.md, daily/, concepts).";
     };
 
+    valeConfig = lib.mkOption {
+      type = lib.types.path;
+      default = valeConfig;
+      internal = true;
+      readOnly = true;
+      description = "Default Vale configuration applied to curated wiki pages.";
+    };
+
     obsidianSync = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -77,9 +109,14 @@ in
     home-manager.users.${host.user} = lib.mkMerge [
       {
         home = {
-          packages = [ cfg.package ] ++ lib.optional cfg.obsidianSync.enable cfg.obsidianSync.package;
+          packages = [ wrappedMemo ] ++ lib.optional cfg.obsidianSync.enable cfg.obsidianSync.package;
 
-          sessionVariables.MEMORY_DIR = cfg.dataDir;
+          sessionVariables = {
+            MEMORY_DIR = cfg.dataDir;
+            MEMO_RUMDL_CONFIG = "${rumdlConfig}";
+            MEMO_VALE_CONFIG = "${valeConfig}";
+            MEMO_TYPOS_CONFIG = "${typosConfig}";
+          };
 
           file.".local/bin/nix-config-memory-wake".source = lib.getExe wakeHookBin;
         };

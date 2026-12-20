@@ -11,7 +11,11 @@ let
   bundledSkills = lib.mapAttrs (name: _type: skillsDir + "/${name}") (
     lib.filterAttrs (_name: type: type == "directory") (builtins.readDir skillsDir)
   );
-  hooks = import ./hooks { inherit lib pkgs; };
+  hooks = import ./hooks {
+    inherit lib pkgs;
+    memoryDir = if cfg.memory.enable then cfg.memory.dataDir else null;
+    memoryValeConfig = if cfg.memory.enable then cfg.memory.valeConfig else null;
+  };
 in
 {
   imports = [

@@ -324,11 +324,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797729652,
-        "narHash": "sha256-PeV8v24DK47lhXPVYNIghlJIMRiPs3KP9WO9jdggplk=",
+        "lastModified": 1797730607,
+        "narHash": "sha256-6E17Y59xEHV3ObJePZDLUGRfDGWeE45jcAJOSGiPERw=",
         "owner": "solforged",
         "repo": "memory-wiki",
-        "rev": "8b43314e042b4bc62fe5d25cb9a35d1b4e50212f",
+        "rev": "6d0e5246d05547f8c5c9c24c6729e50b73c1b5ad",
         "type": "github"
       },
       "original": {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { defaultEnv, introduced, parseValePath } from "./vale-post-edit.mjs";
+import { defaultEnv, findConfig, introduced, parseValePath } from "./vale-post-edit.mjs";
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "vale-post-edit.mjs");
 
@@ -78,6 +78,27 @@ fi
     });
     assert.equal(introducedRes.status, 2);
     assert.match(introducedRes.stderr, /LLMTics\.Vocabulary/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("findConfig falls back to MEMO_VALE_CONFIG for curated wiki pages and skips daily logs", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vale-wiki-"));
+  try {
+    const vault = join(dir, "wiki");
+    mkdirSync(join(vault, "daily"), { recursive: true });
+    mkdirSync(join(vault, "projects"), { recursive: true });
+    const wikiCfg = join(dir, "vale.ini");
+    writeFileSync(wikiCfg, "MinAlertLevel = suggestion\n");
+
+    const env = { MEMORY_DIR: vault, MEMO_VALE_CONFIG: wikiCfg };
+    assert.deepEqual(findConfig(join(vault, "projects", "foo.md"), env), {
+      configPath: wikiCfg,
+      cwd: vault,
+    });
+    assert.equal(findConfig(join(vault, "daily", "2026-12-19.md"), env), null);
+    assert.equal(findConfig(join(dir, "outside.md"), env), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

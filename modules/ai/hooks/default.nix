@@ -4,6 +4,8 @@
   pkgs,
   valePkg ? pkgs.vale,
   valeStyle ? pkgs.vale-style-llmtics,
+  memoryDir ? null,
+  memoryValeConfig ? null,
 }:
 {
   diffBudget = pkgs.writeShellApplication {
@@ -41,6 +43,12 @@
           export VALE_STYLES_PATH="${valeStyle}/share/vale/styles"
         fi
       fi
+      ${lib.optionalString (memoryDir != null && memoryValeConfig != null) ''
+        default_memory_dir=${lib.escapeShellArg memoryDir}
+        default_memory_vale=${lib.escapeShellArg "${memoryValeConfig}"}
+        export MEMORY_DIR="''${MEMORY_DIR:-$default_memory_dir}"
+        export MEMO_VALE_CONFIG="''${MEMO_VALE_CONFIG:-$default_memory_vale}"
+      ''}
       exec node ${./vale-post-edit.mjs} --vale ${lib.getExe valePkg} "$@"
     '';
   };
