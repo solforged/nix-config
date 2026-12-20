@@ -57,6 +57,7 @@ jobs:
           rm -rf /tmp/repo/.git /tmp/repo/result-iso /tmp/repo/dist
 
           nix key generate-secret --key-name vm-cache-1 > /tmp/vm-cache.sec
+          chmod 600 /tmp/vm-cache.sec
           cache_pub="$(nix key convert-secret-to-public < /tmp/vm-cache.sec)"
 
           mkdir -p /tmp/vm-flake
@@ -92,6 +93,7 @@ jobs:
           nix build /tmp/vm-flake#nixosConfigurations.amarna.config.system.build.toplevel --no-link
 
           ovmf_fd="$(nix build --no-link --print-out-paths --inputs-from /tmp/repo nixpkgs#OVMFFull.fd)"
+          py_pexpect="$(nix build --no-link --print-out-paths --impure --expr 'let p = (builtins.getFlake "/tmp/repo").inputs.nixpkgs.legacyPackages.x86_64-linux; in p.python3.withPackages (ps: [ ps.pexpect ])')"
           iso_file="$(find dist -maxdepth 1 -name '*.iso' -print -quit)"
 
           nix shell --inputs-from /tmp/repo \
@@ -101,15 +103,13 @@ jobs:
             nixpkgs#qemu_kvm \
             nixpkgs#swtpm \
             nixpkgs#util-linux \
-            --command nix run --inputs-from /tmp/repo --impure \
-              --expr 'let p = (builtins.getFlake "/tmp/repo").inputs.nixpkgs.legacyPackages.x86_64-linux; in p.python3.withPackages (ps: [ ps.pexpect ])' \
-              -- scripts/verify-installer-vm.py \
-                --iso "$iso_file" \
-                --ovmf-code "$ovmf_fd/FV/OVMF_CODE.fd" \
-                --ovmf-vars "$ovmf_fd/FV/OVMF_VARS.fd" \
-                --cache-secret-key /tmp/vm-cache.sec \
-                --vm-flake-dir /tmp/vm-flake \
-                --repo-dir /tmp/repo
+            --command "$py_pexpect/bin/python3" scripts/verify-installer-vm.py \
+              --iso "$iso_file" \
+              --ovmf-code "$ovmf_fd/FV/OVMF_CODE.fd" \
+              --ovmf-vars "$ovmf_fd/FV/OVMF_VARS.fd" \
+              --cache-secret-key /tmp/vm-cache.sec \
+              --vm-flake-dir /tmp/vm-flake \
+              --repo-dir /tmp/repo
 
       - uses: actions/upload-artifact@v7.0.2
         with:

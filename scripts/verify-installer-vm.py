@@ -273,9 +273,9 @@ def phase1_iso_install(
         kvm=kvm,
     )
     try:
-        child.expect(r"\[nixos@amarna-installer:[^\]]*\]\$", timeout=240)
+        child.expect(r"nixos@amarna-installer:[^\]]*\]\$", timeout=240)
         child.sendline("sudo -i")
-        child.expect(r"\[root@amarna-installer:[^\]]*\]#", timeout=30)
+        child.expect(r"root@amarna-installer:[^\]]*\]#", timeout=30)
         child.sendline(f"export PS1='{ROOT_PROMPT}'")
         child.expect_exact(ROOT_PROMPT, timeout=15)
         child.expect_exact(ROOT_PROMPT, timeout=15)
