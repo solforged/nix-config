@@ -75,6 +75,15 @@ const literal = new RegExp([
   /\b(?:[a-z][a-z\d+.-]*:\/\/|www\.)[^\s<>`"]+(?<![.,;:!?])/.source,
 ].join("|"), "gimu");
 
+// A recording may start inside a URL or code span whose opener was typed.
+export function insideLiteral(text, offset) {
+  for (const match of text.matchAll(literal)) {
+    if (match.index >= offset) break;
+    if (match.index + match[0].length > offset) return true;
+  }
+  return false;
+}
+
 function prose(text, edit) {
   let out = "";
   let from = 0;

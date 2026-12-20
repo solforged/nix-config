@@ -67,7 +67,7 @@ Disabling a model removes its omp integration but keeps its files. The `models` 
 
 `models pull parakeet` runs omp's speech setup (about 650 MB for Parakeet v2, 68 MB for Phonon, plus runtime files). It doesn't turn on spoken replies. Start a new session or run `/dictation` to check readiness. The microphone stays off if the required files are missing or the selected dictation role isn't Parakeet. This check runs at session start, not on every recording. If files disappear mid-session, omp can download them again.
 
-Hold Space or click the Tern microphone to dictate. Recording leaves an editable draft. Audio recognition and draft cleanup are local. Sending the draft still uses the selected chat model.
+Hold Space or click the Tern microphone to dictate. The live preview is raw. When recording stops, cleanup applies once to the new speech, leaving surrounding text alone. Nothing sends automatically. If you edit the draft during recording or an omp update breaks the integration, use `Ctrl+Alt+V` for manual cleanup. Recognition and cleanup are local. Sending the draft still uses the selected chat model.
 
 | Shortcut | Action |
 | --- | --- |

@@ -87,6 +87,76 @@ function session(t, text) {
   return { file, ui, ...dictationActions(file) };
 }
 
+function recording(t, prefix, suffix = "") {
+  const actions = session(t, prefix + suffix);
+  const { ui } = actions;
+  let cursor = prefix.length;
+  const editor = {
+    text: () => ui.text,
+    cursor: () => cursor,
+    replaceRange(from, to, value) {
+      ui.text = ui.text.slice(0, from) + value + ui.text.slice(to);
+      cursor = from + value.length;
+    },
+    commitVolatileText(value) { this.replaceRange(cursor, cursor, value); },
+  };
+  const controller = {
+    start(target, callbacks) {
+      return { segment: text => target.commitVolatileText(text), finish: callbacks.clearStatus };
+    },
+  };
+  const detach = actions.attach(controller, ui);
+  const capture = controller.start(editor, {
+    clearStatus() { ui.finished = true; },
+    showWarning(message) { ui.errors.push(message); },
+  });
+  return { ...actions, ...capture, editor, detach };
+}
+
+test("automatic cleanup spans pauses, preserves both sides of the cursor and undoes only speech", t => {
+  const s = recording(t, "Typed OMP: ", " (Keep THIS.)");
+  s.segment("Um, Try oh");
+  s.segment(" em pee. Can we ship?");
+  assert.equal(s.ui.text, "Typed OMP: Um, Try oh em pee. Can we ship? (Keep THIS.)");
+  s.finish();
+  assert.equal(s.ui.text, "Typed OMP: try omp. can we ship? (Keep THIS.)");
+  assert.equal(s.editor.cursor(), s.ui.text.indexOf(" (Keep"));
+  assert.ok(s.ui.finished);
+  s.restore(s);
+  assert.equal(s.ui.text, "Typed OMP: Um, Try oh em pee. Can we ship? (Keep THIS.)");
+});
+
+test("canceled, superseded or edited captures leave raw speech intact", t => {
+  for (const interrupt of ["cancel", "edit", "switch", "unload"]) {
+    const s = recording(t, "");
+    s.segment("Um, Try this.");
+    if (interrupt === "edit") s.editor.commitVolatileText(" More.");
+    if (interrupt === "switch") s.reset();
+    if (interrupt === "unload") s.detach();
+    if (interrupt !== "cancel") s.finish();
+    assert.equal(s.ui.text, interrupt === "edit" ? "Um, Try this. More." : "Um, Try this.");
+  }
+});
+
+test("automatic cleanup leaves typed commands, code and URLs alone", t => {
+  for (const [prefix, suffix] of [["!echo ", ""], ["/note ", ""], ["try `", "`"], ["https://host/", ""]]) {
+    const s = recording(t, prefix, suffix);
+    s.segment("Hello.");
+    s.finish();
+    assert.equal(s.ui.text, prefix + "Hello." + suffix);
+  }
+});
+
+test("an invalid dictionary does not interrupt the end of recording", t => {
+  const s = recording(t, "");
+  writeFileSync(s.file, "{");
+  s.segment("Try this.");
+  s.finish();
+  assert.ok(s.ui.finished);
+  assert.equal(s.ui.text, "Try this.");
+  assert.match(s.ui.errors[0], /cleanup failed/);
+});
+
 test("teaching fixes just the new phrase; undo restores prose, not the shared dictionary", async t => {
   const original = "Um, WAY LAND, way land, oh em pee, `way land`, https://way.land.";
   const s = session(t, original);
