@@ -37,8 +37,8 @@ TPM_PIN = "654321"
 ROOT_PROMPT = "VM_ROOT# "
 USER_PROMPT = "VM_USER$ "
 
-PASS_PROMPT_RE = re.compile(r"Please enter passphrase for disk[^:]*:")
-PIN_PROMPT_RE = re.compile(r"Please enter (?:TPM2 )?PIN[^:]*:")
+PASS_PROMPT_RE = re.compile(r"Please enter passphrase[^:]*:")
+PIN_PROMPT_RE = re.compile(r"Please enter (?:TPM2 |LUKS2 token )?PIN[^:]*:")
 SUDO_PASS_RE = re.compile(r"(?:\[sudo[^\]]*\] )?[Pp]assword[^:]*:")
 
 
