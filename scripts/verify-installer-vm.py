@@ -91,9 +91,22 @@ def prepare_setup_mode_vars(ovmf_vars_src: Path, dest: Path) -> None:
     )
 
 
+def stop_proc(proc: subprocess.Popen[bytes] | None) -> None:
+    if proc is None:
+        return
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
 def start_swtpm(tpm_dir: Path) -> tuple[subprocess.Popen[bytes], Path]:
     tpm_dir.mkdir(parents=True, exist_ok=True)
     sock = tpm_dir / "swtpm-sock"
+    if sock.exists():
+        sock.unlink()
     proc = subprocess.Popen(
         [
             "swtpm",
@@ -506,6 +519,10 @@ def main() -> int:
             shares=shares,
             kvm=kvm,
         )
+        # swtpm exits when the first QEMU instance disconnects; restart it
+        # against the same persisted TPM state directory for Phase 2 + 3.
+        stop_proc(swtpm_proc)
+        swtpm_proc, tpm_sock = start_swtpm(work / "tpm")
         phase2_secure_boot_and_tpm(
             ovmf_code=args.ovmf_code,
             ovmf_vars=ovmf_vars,
@@ -516,13 +533,8 @@ def main() -> int:
         )
         return 0
     finally:
-        for proc in (serve_proc, swtpm_proc):
-            if proc is not None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+        stop_proc(serve_proc)
+        stop_proc(swtpm_proc)
         shutil.rmtree(work, ignore_errors=True)
 
 
