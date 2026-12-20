@@ -1,6 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { AssistantMessageEventStream, streamSimple } from "@oh-my-pi/pi-ai";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 
@@ -14,23 +13,25 @@ interface MuseServer {
   ready: Promise<string>;
 }
 
-function startServer(executable: string): MuseServer {
+function startServer(): MuseServer {
   // The CLI rejects port 0. Ask the OS for a free port, then let Muse bind it.
   const listener = Bun.listen({ hostname: host, port: 0, socket: { data() {} } });
   const port = String(listener.port);
   listener.stop(true);
 
   const baseUrl = `http://${host}:${port}/v1`;
-  const child = spawn(
-    executable,
-    ["serve", "--host", host, "--port", port, "--context", String(contextWindow), "--kv-storage", "q4_gs32_zpf16"],
-    { cwd: homedir(), detached: true, stdio: ["ignore", "ignore", "pipe"] },
-  );
+  const args = ["serve", "--host", host, "--port", port, "--context", String(contextWindow)];
+  if (process.platform === "darwin") args.push("--kv-storage", "q4_gs32_zpf16");
+  const child = spawn("nix-config-muse", args, {
+    cwd: homedir(), detached: true, stdio: ["ignore", "ignore", "pipe"],
+  });
   let stderr = "";
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const timer = setTimeout(() => reject(new Error("Muse Inference did not finish loading within 45 seconds.")), 45_000);
   child.once("error", reject);
-  child.once("close", () => reject(new Error(`Muse Inference exited during startup.\n${stderr.trim()}`)));
+  child.once("close", () => reject(new Error(
+    `Muse Inference exited during startup. Check \`models status\` or run \`models pull glimmer\`.\n${stderr.trim()}`,
+  )));
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", function onLog(chunk: string) {
     stderr = (stderr + chunk).slice(-4096);
@@ -47,7 +48,7 @@ function startServer(executable: string): MuseServer {
       const response = await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(5_000) });
       const models = response.ok ? (await response.json() as { data: { id: string }[] }).data : [];
       if (!models.some(model => model.id === modelId)) {
-        throw new Error("Muse Inference is not serving Glimmer 1.5. Run `muse-inference pull glimmer`.");
+        throw new Error("Muse Inference is not serving Glimmer 1.5. Run `models pull glimmer`.");
       }
       return baseUrl;
     }),
@@ -65,9 +66,7 @@ function waitForServer(ready: Promise<string>, signal?: AbortSignal) {
 
 export default function (pi: ExtensionAPI) {
   // Meta's launcher registers the same provider itself.
-  if (process.env.MUSE_INFERENCE_OMP_MODEL || process.platform !== "darwin" || process.arch !== "arm64") return;
-  const executable = Bun.which(join(homedir(), ".local", "bin", provider)) ?? Bun.which(provider);
-  if (!executable) return;
+  if (process.env.MUSE_INFERENCE_OMP_MODEL) return;
 
   let server: MuseServer | undefined;
   function stopServer() {
@@ -83,7 +82,7 @@ export default function (pi: ExtensionAPI) {
   }
   const ensureServer = async () => {
     if (server?.child.exitCode === null && server.child.signalCode === null) return server.ready;
-    const started = startServer(executable);
+    const started = startServer();
     server = started;
     try {
       return await started.ready;
@@ -93,11 +92,8 @@ export default function (pi: ExtensionAPI) {
     }
   };
 
-  pi.on("session_start", (_event, ctx) => {
-    if (ctx.models.current()?.provider === provider) {
-      void ensureServer().catch(error => ctx.ui.notify(String(error), "error"));
-    }
-  });
+  // omp can select this provider automatically when cloud credentials are
+  // absent. Don't load the weights until the first actual request.
   pi.on("session_shutdown", stopServer);
 
   pi.registerProvider(provider, {

@@ -47,6 +47,44 @@ modules/
 
 Custom options live under `options.my.*`, keeping native configuration files colocated beside each module's `default.nix`. When a tool also writes runtime state to its own config file (such as `fnox`, `omp`, `agy`, `claude-code`, or `tern`), `lib/mkMutableConfig.nix` performs a three-layer merge of Nix defaults, existing host-local settings, and authoritative Nix overrides during Home Manager activation.
 
+## Local models in omp
+
+Set `my.ai.local.parakeet.enable` and `my.ai.local.glimmer.enable` independently in `hosts/<host>/default.nix`. Both default to off. `hyperion` (Metal) and `amarna` (CUDA) enable both. `aster` enables only dictation. `sigil` and `vm-linux` enable neither.
+
+Switching installs the controls, not the weights or Muse runtime. On a connection you want to use for downloads:
+
+```sh
+models status            # offline, including disabled models
+models pull parakeet     # English dictation
+models pull glimmer      # Muse runtime and Glimmer 1.5
+models pull              # all models enabled on this machine
+models remove glimmer    # asks before removing weights
+```
+
+Disabling a model removes its omp integration but keeps its files. The `models` command remains on hosts with omp. Close sessions using a model before removing it. Removing Parakeet keeps the shared speech runtime, voice detector, and Phonon.
+
+### Dictate and edit
+
+`models pull parakeet` runs omp's speech setup (about 650 MB for Parakeet v2, 68 MB for Phonon, plus runtime files). It doesn't turn on spoken replies. Start a new session or run `/dictation` to check readiness. The microphone stays off if the required files are missing or the selected dictation role isn't Parakeet. This check runs at session start, not on every recording. If files disappear mid-session, omp can download them again.
+
+Hold Space or click the Tern microphone to dictate. Recording leaves an editable draft. Audio recognition and draft cleanup are local. Sending the draft still uses the selected chat model.
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+Alt+V` | Clean the whole draft, including typed prose, without sending |
+| `Ctrl+Alt+D` | Teach a heard phrase and its spelling, then correct matches without restyling the draft |
+| `Ctrl+Alt+U` | Restore the previous draft if you haven't edited it since. Learned spellings stay saved |
+
+Cleanup removes “um” and “uh”, lowercases ordinary sentence openings, and drops paragraph-final periods. It leaves URLs and backtick code alone and skips slash and shell commands. Say “new line”, “new paragraph”, or “insert” followed by “semicolon”, “colon”, “comma”, “period”, or “question mark”. For Markdown, say “start code” and “end code”, or “start emphasis” and “end emphasis”.
+
+Shared spellings include `Nix`, `omp`, and `Tern`. Teach specific mishearings like “oh em pee” → `omp` or “in turn” → `in Tern` rather than replacing every “turn”. Longer phrases win. Edit `~/.omp/agent/dictation.json` to change or remove personal pairs. No switch required.
+
+### Chat with Glimmer
+
+Select **Muse Glimmer 1.5** in `/model`. Each session starts its own loopback server on demand and stops it on exit. Concurrent sessions can each use substantial memory. If startup fails, check `models status` and run `models pull glimmer` to prepare the runtime and weights.
+
+The main Glimmer conversation has no automatic cloud retry. Other models keep their normal retry policies. Configured helpers such as titles, summaries, and subagents can still send content to cloud providers. This is not an offline session.
+
 ## Overlay packages and project templates
 
 `pkgs/default.nix` exposes `overlays.default`, applied to every host in `modules/base/nixpkgs.nix`:

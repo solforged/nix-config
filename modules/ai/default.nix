@@ -21,6 +21,7 @@ in
   imports = [
     ./antigravity
     ./claude-code
+    ./local
     ./memory
     ./omp
     ./ovnfs

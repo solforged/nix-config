@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { dictationActions } from "../extensions/dictation.ts";
+import { cleanDraft } from "./draft.mjs";
+
+test("cleans a dictated prompt without changing the meaning of turn", () => {
+  assert.equal(
+    cleanDraft("Um, let's try Nix with oh em pee in turn. I'm not sure it'll work. New paragraph. Can we undo it?"),
+    "let's try Nix with omp in Tern. I'm not sure it'll work\n\ncan we undo it?",
+  );
+  assert.equal(cleanDraft("Turn the mic on in turn. Can we turn it off?"), "turn the mic on in Tern. can we turn it off?");
+});
+
+test("drops only standalone hesitations, not hedges, repetition, corrections or compounds", () => {
+  assert.equal(
+    cleanDraft("Umm... Uh, I, uh, I don't, I don't know. Actually, I mean maybe. Wait, uhhh, no. Can we, um?"),
+    "I I don't, I don't know. actually, I mean maybe. wait no. can we?",
+  );
+  assert.equal(cleanDraft("Hmm, like, uh-oh, uh-huh, um_like, umber, drum, uh’s."),
+    "hmm, like, uh-oh, uh-huh, um_like, umber, drum, uh’s");
+});
+
+test("sentence casing preserves I, identifiers, acronyms and taught names", () => {
+  const local = new Map([["at lass", "Atlas"]]);
+  assert.equal(
+    cleanDraft("It works. Can we ship? I’d like to. I'll try. HTTP works! U.S. servers? OpenAI too. Atlas knows. At lass agrees.", local),
+    "it works. can we ship? I’d like to. I'll try. HTTP works! U.S. servers? OpenAI too. Atlas knows. Atlas agrees",
+  );
+  assert.equal(cleanDraft("Atlas works.\n\nNext...\n\nAre we done?"), "atlas works\n\nnext...\n\nare we done?");
+});
+
+test("only deliberate punctuation cues override recognition punctuation", () => {
+  assert.equal(
+    cleanDraft("Here insert colon one insert comma, two, insert semicolon three insert period. Why insert question mark."),
+    "here: one, two; three. why?",
+  );
+  assert.equal(cleanDraft("Can we remove the semicolon? New line. Keep this insert period."),
+    "can we remove the semicolon?\nkeep this.");
+});
+
+test("never restyles code or URLs, even when they contain cues, backticks, and vocabulary", () => {
+  const inline = "``Um, `nix` and oh em pee.``";
+  const url = "https://EXAMPLE.org/um/nix?q=tern";
+  const block = "```ts\nconst x = '```';\nUm, new line. Start code.\n```";
+  assert.equal(cleanDraft(`Try ${inline} Next to ${url}. Can we?\n${block}\nThen check www.nix.dev/um.`),
+    `try ${inline} Next to ${url}. can we?\n${block}\nthen check www.nix.dev/um`);
+  assert.equal(cleanDraft("Look. `Unclosed Um, nix."), "look. `Unclosed Um, nix.");
+  assert.equal(cleanDraft("Try\n```js\nUm, oh em pee."), "try\n```js\nUm, oh em pee.");
+});
+
+test("pairs Markdown cues, treats code as literal, and leaves unpaired cues alone", () => {
+  assert.equal(
+    cleanDraft("Start emphasis Try oh em pee end emphasis. Use start code Um, nix new line end code."),
+    "*try omp*. use `Um, nix new line`",
+  );
+  assert.equal(cleanDraft("Run start code curl https://nix.dev/um end code. Try start emphasis later."),
+    "run `curl https://nix.dev/um`. try start emphasis later");
+  assert.equal(cleanDraft("Use `start code x` then end code, or start code `x` end code."),
+    "use `start code x` then end code, or `` `x` ``");
+});
+
+test("vocabulary uses longest literal phrases, one pass, and Unicode word boundaries", () => {
+  const local = new Map([
+    ["oh", "wow"], ["oh em pee extension", "Atlas"], ["atlas", "insert period"],
+    ["c++", "$&"], ["foo.bar", "Thing"], ["tern", "Local"],
+  ]);
+  assert.equal(cleanDraft("Oh EM  pee Extension, OH EM PEE, Atlas, C++, FOO.BAR, fooxbar, Tern, stern, éTern.", local),
+    "Atlas, omp, insert period, $&, Thing, fooxbar, Local, stern, éTern");
+});
+
+function session(t, text) {
+  const dir = mkdtempSync(join(tmpdir(), "dictation-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "dictation.json");
+  const ui = {
+    text,
+    answers: [],
+    errors: [],
+    getEditorText() { return this.text; },
+    setEditorText(value) { this.text = value; },
+    input() { return this.answers.shift(); },
+    notify(message, type) { if (type === "error") this.errors.push(message); },
+  };
+  return { file, ui, ...dictationActions(file) };
+}
+
+test("teaching fixes just the new phrase; undo restores prose, not the shared dictionary", async t => {
+  const original = "Um, WAY LAND, way land, oh em pee, `way land`, https://way.land.";
+  const s = session(t, original);
+  const other = dictationActions(s.file);
+  s.ui.answers = ["Way Land", "Wayland"];
+  await s.teach(s);
+  assert.equal(s.ui.text, "Um, Wayland, Wayland, oh em pee, `way land`, https://way.land.");
+  s.restore(s);
+  assert.equal(s.ui.text, original);
+  await other.clean(s);
+  assert.equal(s.ui.text, "Wayland, Wayland, omp, `way land`, https://way.land");
+  writeFileSync(s.file, JSON.stringify({ "way land": "Different" }));
+  s.ui.text = "Way land.";
+  await other.clean(s);
+  assert.equal(s.ui.text, "Different");
+});
+
+test("canceled and blank input or a declined default override leave no file or draft edit", async t => {
+  const s = session(t, "Try nix.");
+  for (const answers of [[], ["nix"], ["  "], ["nix", "  "]]) {
+    s.ui.answers = answers;
+    await s.teach(s);
+  }
+  s.ui.confirm = () => false;
+  s.ui.answers = ["NIX", "NIX"];
+  await s.teach(s);
+  assert.equal(existsSync(s.file), false);
+  assert.equal(s.ui.text, "Try nix.");
+  assert.deepEqual(s.ui.errors, []);
+});
+
+test("a confirmed edit preserves other sessions' changes and never overwrites new typing", async t => {
+  const s = session(t, "Try Ada.");
+  writeFileSync(s.file, JSON.stringify({ Ada: "Aida" }));
+  s.ui.answers = ["ADA", "ADa"];
+  s.ui.confirm = () => {
+    s.ui.text = "Different Ada.";
+    writeFileSync(s.file, JSON.stringify({ Ada: "Aida", beta: "Beta" }));
+    return true;
+  };
+  await s.teach(s);
+  assert.equal(s.ui.text, "Different Ada.");
+  assert.deepEqual(JSON.parse(readFileSync(s.file, "utf8")), { ada: "ADa", beta: "Beta" });
+});
+
+test("a conflicting write during confirmation is not silently authorized", async t => {
+  const s = session(t, "Try nix.");
+  s.ui.answers = ["nix", "NIX"];
+  s.ui.confirm = () => {
+    writeFileSync(s.file, JSON.stringify({ nix: "NixOS" }));
+    return true;
+  };
+  await s.teach(s);
+  assert.deepEqual(JSON.parse(readFileSync(s.file, "utf8")), { nix: "NixOS" });
+  assert.equal(s.ui.text, "Try nix.");
+  assert.match(s.ui.errors[0], /changed/);
+});
+
+test("broken dictionaries and failed writes leave the draft and original file alone", async t => {
+  const s = session(t, "Um, try foo.");
+  for (const bad of ["{", "[]", '{"foo":42}', '{"foo":"X","FOO":"Y"}']) {
+    writeFileSync(s.file, bad);
+    await s.clean(s);
+    s.ui.answers = ["foo", "Bar"];
+    await s.teach(s);
+    assert.equal(readFileSync(s.file, "utf8"), bad);
+  }
+  writeFileSync(s.file, "{}");
+  writeFileSync(`${s.file}.tmp`, "other writer");
+  s.ui.answers = ["foo", "Bar"];
+  await s.teach(s);
+  assert.equal(readFileSync(s.file, "utf8"), "{}");
+  assert.equal(readFileSync(`${s.file}.tmp`, "utf8"), "other writer");
+  assert.equal(s.ui.text, "Um, try foo.");
+  assert.equal(s.ui.errors.length, 9);
+});
+
+test("only the most recent unchanged draft can be restored, once", async t => {
+  const s = session(t, "Um, Try foo.");
+  await s.clean(s);
+  s.ui.answers = ["foo", "Bar"];
+  await s.teach(s);
+  s.restore(s);
+  s.restore(s);
+  assert.equal(s.ui.text, "try foo");
+  await s.clean(s);
+  s.ui.text += "!";
+  s.restore(s);
+  assert.equal(s.ui.text, "try Bar!");
+});
+
+test("commands, command-producing substitutions, and rich paste labels are not replaced", async t => {
+  const s = session(t, "");
+  for (const draft of [" !echo um", "!!nix", "/help Nix", "$ print('um')", "$$ nix"]) {
+    s.ui.text = draft;
+    s.ui.answers = ["nix", "foo"];
+    await s.clean(s);
+    await s.teach(s);
+    assert.equal(s.ui.text, draft);
+  }
+  assert.equal(existsSync(s.file), false);
+  s.ui.text = "Um, !echo nix";
+  await s.clean(s);
+  assert.equal(s.ui.text, "Um, !echo nix");
+  s.ui.theme = { symbols: { symbol: () => "paste" } };
+  s.ui.text = "Check paste #1.";
+  await s.clean(s);
+  assert.equal(s.ui.text, "Check paste #1.");
+});

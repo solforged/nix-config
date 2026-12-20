@@ -8,6 +8,10 @@
   ];
 
   my = {
+    ai.local = {
+      parakeet.enable = true;
+      glimmer.enable = true;
+    };
     darwin.homebrew.casks = [
       "calibre"
       "iina"

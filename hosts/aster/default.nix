@@ -8,6 +8,7 @@
   ];
 
   my = {
+    ai.local.parakeet.enable = true;
     media.enable = true;
     onePassword.allowFleetSsh = false;
     ssh.fleetAliases = false;

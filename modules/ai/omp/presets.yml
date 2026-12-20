@@ -3,7 +3,6 @@ defaultThinkingLevel: high
 modelRoles:
   advisor: anthropic/claude-opus-5-5:medium
   default: openai-codex/gpt-6.2-sol
-  dictation: local/nemotron-streaming-en-0.6b
   image: openai-codex/gpt-image-2
   judge: anthropic/claude-haiku-5-5
   memory: openai-codex/gpt-6-luna:low
@@ -51,7 +50,6 @@ modelPresets:
     modelRoles:
       advisor: anthropic/claude-opus-5-5:medium
       default: openai-codex/gpt-6.3-astra
-      dictation: local/nemotron-streaming-en-0.6b
       image: openai-codex/gpt-image-2
       judge: anthropic/claude-haiku-5-5
       memory: openai-codex/gpt-6-luna:low

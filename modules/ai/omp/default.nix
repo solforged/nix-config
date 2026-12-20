@@ -21,10 +21,10 @@ let
   skills = removeAttrs aiCfg.skills [ "commit" ];
 
   extensionFiles = [
-    "muse-glimmer.ts"
     "nous-portal.ts"
     "pty-pager-guard.ts"
   ]
+  ++ lib.optional aiCfg.local.glimmer.enable "muse-glimmer.ts"
   ++ lib.optional aiCfg.memory.enable "memory-wake.ts";
 
   themeDir = "${themeCfg.source}/omp";
@@ -41,6 +41,21 @@ let
         ./defaults.yml
         ./presets.yml
       ];
+      # Remove the old seeded preset too: it would shadow the global role.
+      pruneKeys = [
+        "modelPresets.default.modelRoles.dictation"
+        "modelRoles.dictation"
+        "retry.fallbackChains.dictation"
+        "retry.fallbackChains.muse-inference/glimmer_1_5"
+      ];
+      overridesFiles = lib.optional aiCfg.local.parakeet.enable ../local/speech.yml;
+      overrides = {
+        # Only the session's cache check can turn the microphone on.
+        stt.enabled = false;
+        retry.fallbackChains = lib.optionalAttrs aiCfg.local.glimmer.enable {
+          "muse-inference/glimmer_1_5" = [ ];
+        };
+      };
       mode = "600";
     }).data;
 in
@@ -84,13 +99,18 @@ in
           "${agentDir}/rules/python-inline-quote-escape.md".source = ./rules/python-inline-quote-escape.md;
           "${agentDir}/commands/grill-me.md".source = ./commands/grill-me.md;
         }
+        // lib.optionalAttrs aiCfg.local.parakeet.enable {
+          "${agentDir}/extensions/dictation.ts".source = "${./.}/extensions/dictation.ts";
+          "${agentDir}/dictation/draft.mjs".source = ./dictation/draft.mjs;
+          "${agentDir}/extensions/parakeet.ts".source = "${../local}/parakeet.ts";
+          "${agentDir}/extensions/cache.mjs".source = ../local/cache.mjs;
+        }
         // lib.optionalAttrs (aiCfg.renderedInstructions != null) {
           "${agentDir}/AGENTS.md".source = aiCfg.renderedInstructions;
         };
 
       activation = {
-        # Seed defaults.yml and presets.yml as missing-only so local /model and
-        # preset edits persist across switches.
+        # Preserve /model and preset edits outside the managed local roles.
         ompConfig = hmLib.dag.entryAfter [ "linkGeneration" ] ''
           if [[ ! -e ${lib.escapeShellArg configBase}.yml && -e ${lib.escapeShellArg configBase}.yaml ]]; then
             ${mergeConfig "yaml"}
