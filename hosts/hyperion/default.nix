@@ -8,9 +8,13 @@
   ];
 
   my = {
-    ai.local = {
-      parakeet.enable = true;
-      glimmer.enable = true;
+    ai = {
+      local = {
+        parakeet.enable = true;
+        glimmer.enable = true;
+      };
+      # Sole nightly wiki dreamer until amarna takes over with local CUDA models.
+      memory.dream.runner.enable = true;
     };
     darwin.homebrew.casks = [
       "calibre"

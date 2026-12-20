@@ -66,7 +66,11 @@ in
               }
             ];
           };
-          pruneKeys = lib.optional (!aiCfg.memory.enable) "memory-wake";
+          pruneKeys = [
+            "memory-wiki"
+            "tessera"
+          ]
+          ++ lib.optional (!aiCfg.memory.enable) "memory-wake";
           mode = "600";
         };
 
