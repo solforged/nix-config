@@ -7,6 +7,7 @@
 }:
 let
   cfg = config.my.darwin.desktop;
+  hmCfg = config.home-manager.users.${host.user};
   hmLib = inputs.home-manager.lib.hm;
   skhdBin = lib.getExe config.services.skhd.package;
 
@@ -47,15 +48,26 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    # Map Caps Lock (0x700000039) to F13 (0x700000068) at login without Karabiner.
-    launchd.user.agents.nix-config-capslock-f13.serviceConfig = {
-      ProgramArguments = [
-        "/usr/bin/hidutil"
-        "property"
-        "--set"
-        ''{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x700000068}]}''
-      ];
-      RunAtLoad = true;
+    # Map Caps Lock (0x700000039) to F13 (0x700000068) and clear macOS's
+    # built-in Caps Lock tap delay without Karabiner. Runs as a root
+    # LaunchDaemon so macOS 14.2+ accepts UserKeyMapping without TCC friction.
+    launchd = {
+      daemons.nix-config-capslock-f13.serviceConfig = {
+        ProgramArguments = [
+          "/usr/bin/hidutil"
+          "property"
+          "--set"
+          ''{"CapsLockDelayOverride":0,"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x700000068}]}''
+        ];
+        RunAtLoad = true;
+        StandardOutPath = "/var/log/nix-config-capslock-f13.log";
+        StandardErrorPath = "/var/log/nix-config-capslock-f13.log";
+      };
+
+      user.agents.skhd.serviceConfig = {
+        StandardOutPath = "${hmCfg.xdg.stateHome}/skhd.log";
+        StandardErrorPath = "${hmCfg.xdg.stateHome}/skhd.log";
+      };
     };
 
     services.skhd = {
