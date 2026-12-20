@@ -20,8 +20,6 @@ nix run ~/src/nix-config#provision -- backup /mnt/usb
 
 `provision backup` creates `<host>-backup.tar.zst` containing `/home/<user>` (excluding `.cache`, Steam, containers, and Trash), `/var/lib/tailscale`, and any `/etc/nix-config/*-smb.cred` files.
 
-If the host enables `my.tern.enable`, copy `Tern-<version>-linux-x86_64.tar.gz` to the root of the USB drive (or into `~/.local/share/nix-config/archives/` before running backup, or into a staging directory passed to `--stage` on a fresh install). `provision install` pre-stages that tarball into `/mnt/nix/store` so `pkgs.nix-config-tern` (`pkgs.requireFile`) builds offline during `nixos-install`.
-
 ## Step 2: Prepare UEFI firmware
 
 Reboot into UEFI firmware setup and open Secure Boot > Key Management:
@@ -30,7 +28,7 @@ Reboot into UEFI firmware setup and open Secure Boot > Key Management:
 2. Delete only the Platform Key (PK) so the firmware enters Setup Mode while keeping `dbx` intact.
 3. Save and boot the NixOS installer ISO. For `amarna` (MediaTek MT7927 Wi-Fi 7 and RTX PRO 6000 Blackwell), build `packages.x86_64-linux.installer-iso` on demand with the `Build installer ISO` GitHub Actions workflow.
 
-From a root shell on the live ISO, confirm the NVMe device matches `hosts/amarna/disko.nix` (`ls -l /dev/disk/by-id/nvme-*`) and mount the USB backup or staging drive outside `/mnt` (for example `/media/usb`), because `disko` mounts the new system under `/mnt`.
+From a root shell on the live ISO, confirm the NVMe device matches `hosts/amarna/disko.nix` (`ls -l /dev/disk/by-id/nvme-*`) and, when restoring a backup, mount the USB drive outside `/mnt` (for example `/media/usb`), because `disko` mounts the new system under `/mnt`.
 
 ## Step 3: Erase, restore, and install
 
@@ -40,18 +38,18 @@ Run the installer from the live ISO as root. To restore a backup archive:
 nix run github:solforged/nix-config#provision -- install /media/usb amarna
 ```
 
-For a clean install without a backup archive (still pre-staging `Tern-<version>-linux-x86_64.tar.gz` from `/media/usb` or `/tmp/staging`):
+For a clean install without a backup archive:
 
 ```sh
-nix run github:solforged/nix-config#provision -- install --fresh --stage /media/usb amarna
+nix run github:solforged/nix-config#provision -- install --fresh amarna
 ```
 
-Before touching the disk, `provision install` verifies `SetupMode = 1`, non-empty `dbx`, `/dev/tpmrm0`, the target block device derived from `disko.devices.disk`, and either `<host>-backup.tar.zst` or (with `--fresh`) any required offline Tern tarball in `--stage`. After confirmation and LUKS passphrase entry (held on installer tmpfs and shredded on exit), it performs these steps in order:
+Before touching the disk, `provision install` verifies `SetupMode = 1`, non-empty `dbx`, `/dev/tpmrm0`, the target block device derived from `disko.devices.disk`, and `<host>-backup.tar.zst` (unless `--fresh` is passed). After confirmation and LUKS passphrase entry (held on installer tmpfs and shredded on exit), it performs these steps in order:
 
 1. Runs `nvme format` cryptographic erase (falling back to user-data erase if the drive does not advertise crypto erase) so remapped flash retains no old plaintext.
 2. Partitions, encrypts, formats, and mounts the disk through `disko`.
 3. Restores `<host>-backup.tar.zst` into `/mnt` with numeric owners, ACLs, and extended attributes preserved (skipped when `--fresh` is passed).
-4. Pre-stages any Linux Tern tarball into `/mnt/nix/store` and runs `nixos-install --flake ... --no-root-passwd --no-channel-copy` using the host's configured binary caches.
+4. Runs `nixos-install --flake ... --no-root-passwd --no-channel-copy` using the host's configured binary caches.
 5. Prompts to enroll one or more YubiKey FIDO2 disk-unlock slots and creates a LUKS recovery key (store it in 1Password or offline).
 6. Runs `userborn` inside `/mnt` and prompts for the login password of the primary user.
 

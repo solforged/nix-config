@@ -97,7 +97,7 @@ The main Glimmer conversation has no automatic cloud retry. Other models keep th
 | --- | --- | --- |
 | `nix-config-fnox` | Prebuilt `jdx/fnox` release tarball (`pkgs/fnox.nix`) | Static musl binaries on Linux; brings `[audit]`, named `age-se` recipients, and MCP `request_secret` |
 | `nix-config-ovnfs` | Prebuilt `stencil-hq/ovnfs` release tarball (`pkgs/ovnfs.nix`) | Copy-on-write checkouts for agent worktrees |
-| `nix-config-tern` | Local `requireFile` tarball (`pkgs/tern.nix`, `x86_64-linux` only) | macOS uses self-updating `/Applications/Tern.app` |
+| `nix-config-tern` | Prebuilt `stencil-hq/tern` release archives (`pkgs/tern.nix`) | Installs `Tern.app` on macOS (`/Applications/Nix Apps`) and `tern` on macOS and Linux |
 | `nix-config-vale` | `lib/vale.nix` | Vale wrapped with the repository's `LLMTics` style bundle |
 
 Project toolchains stay out of global host packages. New repositories initialize standalone devShells from `templates/{python,node,bun,rust}` via `nix flake init -t nix-config#<template>` and enter them with `direnv`.

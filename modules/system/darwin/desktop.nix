@@ -25,7 +25,9 @@ let
       "leader < ctrl - c ; default"
       ""
     ]
-    ++ lib.optional config.my.tern.enable (summon "t" "Tern")
+    ++ lib.optional config.my.tern.enable (
+      summon "t" (if config.my.tern.package != null then "/Applications/Nix Apps/Tern.app" else "Tern")
+    )
     ++ lib.optional config.my.ghostty.enable (summon "shift - t" "Ghostty")
     ++ lib.optional config.my.workstationApps.enable (summon "b" "Brave Browser")
     ++ lib.optional (config.my.workstationApps.enable && config.my.workstationApps.personal) (

@@ -1,8 +1,8 @@
-# Prebuilt Linux x86_64 Tern terminal binary staged locally with `nix-store --add-fixed`.
-# Tern is invite-only, so the tarball is kept out of the public flake until public releases ship.
+# Prebuilt Tern terminal binaries fetched from build.stencil.so's public CDN.
 {
   autoPatchelfHook,
   copyDesktopItems,
+  fetchurl,
   lib,
   libglvnd,
   libpulseaudio,
@@ -10,80 +10,116 @@
   libxkbcommon,
   linux-pam,
   makeDesktopItem,
-  requireFile,
   stdenv,
   stdenvNoCC,
+  unzip,
   vulkan-loader,
   wayland,
   webkitgtk_4_1,
 }:
 let
-  version = "0.9.61";
-  tarball = "Tern-${version}-linux-x86_64.tar.gz";
+  version = "1.0.0";
+  buildId = "20261220-103148-02e75c1";
+
+  sources = {
+    aarch64-darwin = {
+      asset = "Tern-${version}-macos-arm64.zip";
+      hash = "sha256-naYc+iGiufxj88HQdkcNFV+9expwKnkzAj5RZ0jqllc=";
+    };
+    x86_64-darwin = {
+      asset = "Tern-${version}-macos-x86_64.zip";
+      hash = "sha256-BXwfavuNDYIQ+GYCqhhEc7pR9tgj0e8up0NYgc6qTtI=";
+    };
+    x86_64-linux = {
+      asset = "Tern-${version}-linux-x86_64.tar.gz";
+      hash = "sha256-2TnacVwsRalZentFTJZXa5iWHPOJ9MnLTRVA/LqrlEM=";
+    };
+    aarch64-linux = {
+      asset = "Tern-${version}-linux-arm64.tar.gz";
+      hash = "sha256-gb9RYzA08ZKEs+rpwXJnWHyzspj08kaZrczXZTLBgk0=";
+    };
+  };
+
+  inherit (stdenvNoCC.hostPlatform) isDarwin isLinux system;
+  spec = sources.${system} or (throw "tern: unsupported platform ${system}");
 in
-stdenvNoCC.mkDerivation {
-  pname = "tern";
-  inherit version;
+stdenvNoCC.mkDerivation (
+  {
+    pname = "tern";
+    inherit version;
 
-  src = requireFile {
-    name = tarball;
-    hash = "sha256-1aBlSNBtQVUuE06mns/UOLn4SsMArVJInf+ZjN9xWQ8=";
-    message = ''
-      Tern ${version} is invite-only and cannot be fetched automatically.
-      Stage the Linux tarball locally, then add it to the Nix store with:
+    src = fetchurl {
+      url = "https://dl.stencil.so/builds/tern/${buildId}/${spec.asset}";
+      inherit (spec) hash;
+    };
 
-        nix-store --add-fixed sha256 /path/to/${tarball}
-    '';
-  };
-
-  # The tarball holds one stripped executable linking only libc and libstdc++;
-  # everything graphical is loaded dynamically at runtime, so it goes on RUNPATH.
-  nativeBuildInputs = [
-    autoPatchelfHook
-    copyDesktopItems
-  ];
-
-  buildInputs = [ stdenv.cc.cc.lib ];
-
-  runtimeDependencies = [
-    libglvnd
-    libpulseaudio
-    libxcb
-    libxkbcommon
-    linux-pam
-    vulkan-loader
-    wayland
-    # Tern prefers WPE WebKit, which nixpkgs lacks; this is its fallback.
-    webkitgtk_4_1
-  ];
-
-  dontStrip = true;
-
-  # Tern run from the store leaves desktop entries to its package.
-  desktopItems = [
-    (makeDesktopItem {
-      name = "so.stencil.tern";
-      desktopName = "Tern";
-      exec = "tern";
-      icon = "utilities-terminal";
-      categories = [
-        "System"
-        "TerminalEmulator"
+    # On Linux the tarball holds one stripped executable linking only libc and
+    # libstdc++; everything graphical is loaded dynamically at runtime, so it
+    # goes on RUNPATH. On macOS the zip holds a signed, notarized Tern.app bundle.
+    nativeBuildInputs =
+      lib.optionals isDarwin [ unzip ]
+      ++ lib.optionals isLinux [
+        autoPatchelfHook
+        copyDesktopItems
       ];
-    })
-  ];
 
-  installPhase = ''
-    runHook preInstall
-    install -Dm755 tern $out/bin/tern
-    runHook postInstall
-  '';
+    buildInputs = lib.optionals isLinux [ stdenv.cc.cc.lib ];
 
-  meta = {
-    description = "Tern terminal emulator (Linux x86_64 prebuilt binary)";
-    mainProgram = "tern";
-    platforms = [ "x86_64-linux" ];
-    license = lib.licenses.unfree;
-    sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
-  };
-}
+    runtimeDependencies = lib.optionals isLinux [
+      libglvnd
+      libpulseaudio
+      libxcb
+      libxkbcommon
+      linux-pam
+      vulkan-loader
+      wayland
+      # Tern prefers WPE WebKit, which nixpkgs lacks; this is its fallback.
+      webkitgtk_4_1
+    ];
+
+    dontStrip = true;
+    dontFixup = isDarwin;
+
+    # Tern run from the store leaves desktop entries to its package.
+    desktopItems = lib.optionals isLinux [
+      (makeDesktopItem {
+        name = "so.stencil.tern";
+        desktopName = "Tern";
+        exec = "tern";
+        icon = "utilities-terminal";
+        categories = [
+          "System"
+          "TerminalEmulator"
+        ];
+      })
+    ];
+
+    installPhase =
+      if isDarwin then
+        ''
+          runHook preInstall
+          mkdir -p "$out/Applications" "$out/bin"
+          cp -R Tern.app "$out/Applications/Tern.app"
+          ln -s ../Applications/Tern.app/Contents/MacOS/tern "$out/bin/tern"
+          runHook postInstall
+        ''
+      else
+        ''
+          runHook preInstall
+          install -Dm755 tern "$out/bin/tern"
+          runHook postInstall
+        '';
+
+    meta = {
+      description = "Tern terminal emulator and multiplexer";
+      homepage = "https://github.com/stencil-hq/tern";
+      license = lib.licenses.mit;
+      mainProgram = "tern";
+      platforms = builtins.attrNames sources;
+      sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+    };
+  }
+  // lib.optionalAttrs isDarwin {
+    sourceRoot = ".";
+  }
+)

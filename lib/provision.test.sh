@@ -38,16 +38,14 @@ expect_root_guard() {
 
 help_out="$(run_provision --help)"
 grep -q -- '--fresh' <<<"$help_out"
-grep -q -- '--stage' <<<"$help_out"
-printf 'ok: help lists --fresh and --stage\n'
+printf 'ok: help lists --fresh\n'
 
 expect_usage_error "install with no args" install
-expect_usage_error "install --stage without --fresh" install --stage /tmp /media/usb
+expect_usage_error "install unknown flag" install --unknown /media/usb
 expect_usage_error "install --fresh with extra positional" install --fresh amarna extra
-expect_usage_error "install --stage missing value" install --fresh --stage
 
 expect_root_guard "install --fresh default host" install --fresh
-expect_root_guard "install --fresh --stage=<dir> explicit host" install --fresh --stage=/tmp amarna
+expect_root_guard "install --fresh explicit host" install --fresh amarna
 expect_root_guard "install backup mode explicit host" install /tmp amarna
 
 printf 'PASS: all provision argument tests passed\n'

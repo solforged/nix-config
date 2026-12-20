@@ -8,6 +8,7 @@ extend-exclude = ["/.git", "/.typos.toml"]
 locale = "en-us"
 extend-ignore-re = [
   '\bage1[a-z0-9]+\b', # age public recipients
+  '\b[0-9]{8}-[0-9]{6}-[0-9a-f]{7,}\b', # build.stencil.so build IDs
   '\bauto-optimise-store\b', # Nix setting
   '\. iif\b', # nftables fib expression
   '\[Nn\]otification', # Lua pattern

@@ -68,8 +68,6 @@ jobs:
               nixosConfigurations.amarna = repo.nixosConfigurations.amarna.extendModules {
                 modules = [
                   ({ lib, pkgs, ... }: {
-                    # Invite-only Tern tarball is private and tested separately on hyperion.
-                    my.tern.package = lib.mkForce null;
                     boot.kernelParams = [ "console=ttyS0,115200n8" "console=tty0" ];
                     boot.loader.timeout = lib.mkForce 1;
                     nix.settings = {

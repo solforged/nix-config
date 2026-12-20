@@ -7,7 +7,7 @@ drive (/dev/sda1), then runs:
 
   1. Live ISO checks (Linux 7.3+, nouveau blacklisted, sshd + fleet keys,
      avahi, NetworkManager, exFAT mount, preinstalled `provision`).
-  2. `provision install --fresh --stage /media/usb amarna` against the virtual
+  2. `provision install --fresh amarna` against the virtual
      NVMe (nvme format, disko LUKS2+Btrfs, nixos-install from host harmonia,
      recovery key, userborn, passwd).
   3. Reboot from virtual NVMe through Lanzaboote key generation and
@@ -325,7 +325,7 @@ def phase1_iso_install(
         )
 
         # Drive `provision install --fresh` end-to-end.
-        child.sendline("FLAKE=/tmp/vm-flake provision install --fresh --stage /media/usb amarna")
+        child.sendline("FLAKE=/tmp/vm-flake provision install --fresh amarna")
         child.expect(r"Type the host name to continue:", timeout=120)
         child.sendline("amarna")
         child.expect(r"LUKS passphrase \(the fallback for every other unlock\):", timeout=30)
@@ -410,7 +410,7 @@ def phase2_secure_boot_and_tpm(
 
         shell_run(child, USER_PROMPT, "uname -r | grep -q '^7\\.3\\.'")
         shell_run(child, USER_PROMPT, "findmnt -no FSTYPE / /home /nix /var/log | grep -vx btrfs && exit 1 || true")
-        shell_run(child, USER_PROMPT, "command -v zsh fnox nh omp git nvim age >/dev/null")
+        shell_run(child, USER_PROMPT, "command -v zsh fnox nh omp git nvim age tern >/dev/null")
 
         # Mount wrapper flake and repo over 9p (also verifies sudo-rs password fallback).
         sudo_run(

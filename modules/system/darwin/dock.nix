@@ -14,7 +14,14 @@ in
       type = lib.types.listOf lib.types.str;
       default =
         lib.optionals config.my.workstationApps.enable [ "/Applications/Brave Browser.app" ]
-        ++ lib.optionals config.my.tern.enable [ "/Applications/Tern.app" ]
+        ++ lib.optionals config.my.tern.enable [
+          (
+            if config.my.tern.package != null then
+              "/Applications/Nix Apps/Tern.app"
+            else
+              "/Applications/Tern.app"
+          )
+        ]
         ++ lib.optionals (config.my.ghostty.enable && !config.my.tern.enable) [
           "/Applications/Ghostty.app"
         ]

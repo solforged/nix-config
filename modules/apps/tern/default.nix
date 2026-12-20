@@ -33,20 +33,21 @@ let
       theme_dark = "${themeCfg.name}-dark";
       theme_light = "${themeCfg.name}-light";
     }
-    // lib.optionalAttrs host.isNixos (builtins.fromJSON (builtins.readFile ./linux-settings.json));
+    // lib.optionalAttrs (cfg.package != null) (
+      builtins.fromJSON (builtins.readFile ./managed-settings.json)
+    );
 in
 {
   options.my.tern = {
-    enable = lib.mkEnableOption "Tern terminal configuration, themes, and optional Linux package";
+    enable = lib.mkEnableOption "Tern terminal package, configuration, and themes";
 
     package = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
-      default = if host.isNixos && pkgs ? nix-config-tern then pkgs.nix-config-tern else null;
-      defaultText = lib.literalExpression "if host.isNixos && pkgs ? nix-config-tern then pkgs.nix-config-tern else null";
+      default = pkgs.nix-config-tern;
+      defaultText = lib.literalExpression "pkgs.nix-config-tern";
       description = ''
-        Tern package to install. Defaults to null on macOS (self-updating
-        /Applications/Tern.app) and non-x86_64 Linux hosts, and to
-        pkgs.nix-config-tern on x86_64-linux NixOS hosts.
+        Tern package to install, or null to use an externally managed install
+        (such as self-updating /Applications/Tern.app on macOS).
       '';
     };
   };
@@ -56,7 +57,7 @@ in
       {
         home-manager.users.${host.user} = {
           home = {
-            packages = lib.optional (cfg.package != null) cfg.package;
+            packages = lib.optional (host.isNixos && cfg.package != null) cfg.package;
 
             file = lib.optionalAttrs host.isDarwin (
               builtins.listToAttrs (
@@ -87,15 +88,22 @@ in
             )
           );
 
-          programs.zsh.profileExtra = lib.mkIf (host.isDarwin && config.my.zsh.enable) ''
-            if [ -d "/Applications/Tern.app/Contents/MacOS" ]; then
-              typeset -U path PATH
-              path=("/Applications/Tern.app/Contents/MacOS" $path)
-              export PATH
-            fi
-          '';
+          programs.zsh.profileExtra =
+            lib.mkIf (host.isDarwin && cfg.package == null && config.my.zsh.enable)
+              ''
+                if [ -d "/Applications/Tern.app/Contents/MacOS" ]; then
+                  typeset -U path PATH
+                  path=("/Applications/Tern.app/Contents/MacOS" $path)
+                  export PATH
+                fi
+              '';
         };
       }
+      (lib.optionalAttrs host.isDarwin {
+        # Installing via systemPackages lets nix-darwin sync Tern.app into
+        # /Applications/Nix Apps/Tern.app alongside /run/current-system/sw/bin/tern.
+        environment.systemPackages = lib.optional (cfg.package != null) cfg.package;
+      })
       (lib.optionalAttrs host.isNixos {
         # Allow Tern remote (Plane 2, e.g. Pixel 11 Pro) over Tailscale UDP 8376.
         networking.firewall.interfaces.tailscale0.allowedUDPPorts = [ 8376 ];

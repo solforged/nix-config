@@ -11,13 +11,12 @@ usage() {
 Usage:
   provision backup <dir>                         On the old system: archive home and service state to <dir>.
   provision install <dir> [host]                 From the NixOS ISO, as root: erase, encrypt, restore, install.
-  provision install --fresh [--stage <dir>] [host]
-                                                 From the NixOS ISO, as root: fresh install with no backup archive.
+  provision install --fresh [host]               From the NixOS ISO, as root: fresh install with no backup archive.
   provision enroll [host]                        From the NixOS ISO, as root: redo the end of an install (login
                                                  password, YubiKeys, recovery key) on the installed disk.
   provision finish [host]                        On the new system, once Secure Boot enforces: bind the TPM.
 
-<dir> is a mounted USB drive (ext4 or exFAT) or staging directory outside /mnt.
+<dir> is a mounted USB drive (ext4 or exFAT) outside /mnt.
 [host] defaults to amarna for install/enroll and the current hostname for finish.
 EOF
 }
@@ -101,39 +100,6 @@ write_keyfile() {
     keyfile=$1
     trap cleanup_keyfile EXIT
     (umask 077 && printf '%s' "$2" >"$keyfile")
-}
-
-# Resolve the expected offline Tern tarball filename if the target host installs
-# pkgs.nix-config-tern (pkgs.requireFile), or return an empty string otherwise.
-resolve_required_tern() {
-    local host=$1
-    nix eval --raw "$FLAKE#nixosConfigurations.$host.config.my.tern" \
-        --apply 't:
-            if (t.enable or false) && (t.package or null) != null then
-              t.package.src.name or ""
-            else
-              ""'
-}
-
-# Pre-stage invite-only Linux Tern tarballs into /mnt/nix/store so nixos-install
-# satisfies pkgs.nix-config-tern (pkgs.requireFile) offline.
-stage_tern_tarballs() {
-    local dir=$1 user=$2 staged=0 tarball
-    local candidates=()
-    shopt -s nullglob
-    if [ -n "$dir" ]; then
-        candidates+=("$dir"/Tern-*-linux-x86_64.tar.gz)
-    fi
-    candidates+=("/mnt/home/$user/.local/share/nix-config/archives"/Tern-*-linux-x86_64.tar.gz)
-    shopt -u nullglob
-    for tarball in "${candidates[@]}"; do
-        echo "Pre-staging $tarball into /mnt/nix/store"
-        nix-store --add-fixed sha256 --store /mnt "$tarball" >/dev/null
-        staged=1
-    done
-    if [ "$staged" -eq 0 ]; then
-        echo "Note: no Tern-*-linux-x86_64.tar.gz found in staged or restored archives."
-    fi
 }
 
 # The end of an install, on the system mounted at /mnt: disk unlock methods
@@ -220,7 +186,7 @@ cmd_backup() {
 }
 
 cmd_install() {
-    local fresh=0 stage_dir="" dir="" host="amarna" archive="" required_tern=""
+    local fresh=0 dir="" host="amarna" archive=""
     local luks_info disk luks_dev password_file user
     local fna ses reply pass1 pass2 install_nix_config
     local positional=()
@@ -229,15 +195,6 @@ cmd_install() {
         case "$1" in
             --fresh)
                 fresh=1
-                shift
-                ;;
-            --stage)
-                [ $# -ge 2 ] || bad_usage
-                stage_dir=$2
-                shift 2
-                ;;
-            --stage=*)
-                stage_dir=${1#--stage=}
                 shift
                 ;;
             -*)
@@ -256,10 +213,8 @@ cmd_install() {
             host=${positional[0]}
         fi
     else
-        [ -z "$stage_dir" ] || bad_usage
         [ "${#positional[@]}" -ge 1 ] && [ "${#positional[@]}" -le 2 ] || bad_usage
         dir=${positional[0]}
-        stage_dir=$dir
         if [ "${#positional[@]}" -eq 2 ]; then
             host=${positional[1]}
         fi
@@ -270,9 +225,6 @@ cmd_install() {
         archive="$dir/$host-backup.tar.zst"
         [ -f "$archive" ] || die "no $archive (run 'provision backup' on the old system, or pass --fresh)"
         case "$(realpath "$dir")" in /mnt | /mnt/*) die "mount the backup outside /mnt, which disko uses" ;; esac
-    elif [ -n "$stage_dir" ]; then
-        [ -d "$stage_dir" ] || die "staging directory $stage_dir does not exist"
-        case "$(realpath "$stage_dir")" in /mnt | /mnt/*) die "place staged files outside /mnt, which disko uses" ;; esac
     fi
 
     # Every check runs before anything is erased.
@@ -288,13 +240,6 @@ cmd_install() {
     password_file=$(jq -r .passwordFile <<<"$luks_info")
     user=$(nix eval --raw "$FLAKE#nixosConfigurations.$host.config.my.identity.user")
     [ -b "$disk" ] || die "$disk does not exist"
-
-    if [ "$fresh" -eq 1 ]; then
-        required_tern=$(resolve_required_tern "$host")
-        if [ -n "$required_tern" ] && { [ -z "$stage_dir" ] || [ ! -f "$stage_dir/$required_tern" ]; }; then
-            die "missing $required_tern: pass --stage <dir> containing $required_tern before erasing $disk"
-        fi
-    fi
 
     lsblk -o NAME,SIZE,MODEL "$disk"
     read -rp "Erase $disk and install $host? Type the host name to continue: " reply
@@ -324,7 +269,6 @@ cmd_install() {
         zstd -dc "$archive" | tar --numeric-owner --acls --xattrs -xpf - -C /mnt
     fi
 
-    stage_tern_tarballs "$stage_dir" "$user"
     install_nix_config=$(resolve_host_nix_config "$host")
 
     # Unsigned on this boot; Lanzaboote generates and enrolls keys on the next.
