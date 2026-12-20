@@ -18,7 +18,7 @@
   webkitgtk_4_1,
 }:
 let
-  version = "0.9.53";
+  version = "0.9.61";
   tarball = "Tern-${version}-linux-x86_64.tar.gz";
 in
 stdenvNoCC.mkDerivation {
@@ -27,7 +27,7 @@ stdenvNoCC.mkDerivation {
 
   src = requireFile {
     name = tarball;
-    hash = "sha256-iLKeXxsBcy1SotTjKrf4/fREqhFShepuzXWLNtCo1vM=";
+    hash = "sha256-1aBlSNBtQVUuE06mns/UOLn4SsMArVJInf+ZjN9xWQ8=";
     message = ''
       Tern ${version} is invite-only and cannot be fetched automatically.
       Stage the Linux tarball locally, then add it to the Nix store with:
