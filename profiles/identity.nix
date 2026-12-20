@@ -1,11 +1,12 @@
 # Fleet identity, signing authorities, and SSH trust keys (single source of truth).
-# Key lists start empty until the fresh key rollover; every consumer evaluates
-# cleanly when empty and fails closed at runtime.
 {
   host,
   lib,
   ...
 }:
+let
+  githubKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKR+HVQzXvcBYVQfQw+OCY4dwalWIZKpu+n9mxn949we";
+in
 {
   options.my.identity = {
     user = lib.mkOption {
@@ -28,7 +29,7 @@
 
     githubSigningKey = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
-      default = null;
+      default = githubKey;
       description = ''
         Default SSH public key (1Password GitHub signing key) passed to
         Git user.signingkey on signing hosts.
@@ -37,7 +38,7 @@
 
     gitSigningKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ ];
+      default = [ githubKey ];
       description = ''
         Workstation SSH public keys trusted for Git commit signatures and
         automatic signed pulls (1Password GitHub signing keys).
@@ -46,7 +47,9 @@
 
     phoneSigningKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ ];
+      default = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhXWCktQhqqE45khB0/hXWndhi/vAEnlqriadvVTeNe neos-termux"
+      ];
       description = ''
         Android Termux (neos) SSH public keys trusted to sign Git commits
         and authorize pushes to main (never authorized for OpenSSH TCP 22).
@@ -55,7 +58,9 @@
 
     phoneTernKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ ];
+      default = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN5zfeDNhvOjWlUjn6ApSmgwE13J8odpvIr2NZW0ZmnC tern@localhost"
+      ];
       description = ''
         Android phone (neos) SSH public keys added to writable
         ~/.ssh/authorized_keys for Tern remote (UDP 8376) sessions only.
@@ -64,7 +69,9 @@
 
     fleetSshKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ ];
+      default = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAISmrhtig/S6hGOlHOs2EuFjUj6GfEgxgqdeYWg4H+9 fleet-ssh"
+      ];
       description = ''
         Shared 1Password Fleet SSH public key(s) exposed only on controller
         hosts (hyperion, amarna) and authorized for OpenSSH TCP 22 fleet-wide.
@@ -73,18 +80,28 @@
 
     yubikeySshKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ ];
-      description = "Break-glass YubiKey FIDO2 SSH public keys authorized on all hosts (rolled at v1.0).";
+      default = [
+        # Primary YubiKey 5C Nano (serial 35904923, resident user nix-config-primary)
+        "verify-required sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAINwJ0eFuoHKO/aIpw486nocRP0VjtIzhhyylrErC99c5AAAABHNzaDo= yubikey-35904923"
+        # Backup YubiKey 5C Nano (serial 27235456, resident user nix-config-backup)
+        "verify-required sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIFOGvAq3Xug7ePqck6dXNo7mH9MBKyINmE9cAscrvNg8AAAABHNzaDo= yubikey-27235456"
+      ];
+      description = "Break-glass YubiKey FIDO2 SSH public keys authorized on all hosts.";
     };
 
     yubikeyU2fKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ ];
+      default = [
+        # Primary YubiKey 5C Nano (serial 35904923)
+        "Ab+3bEg2uIQCFmh9QN6VbHsEMVLH8mbCYXnqAH3AUTJOqLYjOsSNhnxcZtSKmf3cd218VXhmWTKb21X2rZznoA==,CN7sqJcktzCykniWtyaEZxHvgokZyiM2t8h8qd/qi0lAzfklCxYqK9KTh8mg+bhI5XlJSEWV8bVdWNgSmLnvnQ==,es256,+presence"
+        # Backup YubiKey 5C Nano (serial 27235456)
+        "g/r9/x7wOJ4z1EUQkTr9NQZdrwh63TfAEeAaZ64bGaBujFuNL3fVKAeNevr+leGK9RO6ZlO2ThRqpn/rd/bSpg==,7+uJBGdJuknEtBVb4yBtpbs44f23BqNGcp/bLwm+1WpsuywiftfM2WGxtJbjJc6uOnR/s7sJeedB782qQwp+Fw==,es256,+presence"
+      ];
       example = [ "<KeyHandle>,<UserKey>,es256,+presence" ];
       description = ''
         YubiKey FIDO2 registrations for NixOS pam_u2f (sudo and polkit),
         generated with `pamu2fcfg -n -o pam://nix-config -i pam://nix-config`
-        without the leading colon (rolled at v1.0).
+        without the leading colon.
       '';
     };
   };

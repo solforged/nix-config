@@ -371,7 +371,10 @@ in
           sudo.enable = true;
           tailscale.mode = "daemon";
           tailnetSsh.enable = true;
-          autoUpdate.enable = true;
+          autoUpdate = {
+            enable = true;
+            allowedSigners = [ ];
+          };
         };
       };
       testScript = ''

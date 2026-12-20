@@ -71,10 +71,13 @@ fnox set OP_SERVICE_ACCOUNT_TOKEN --provider age-se -g
 
 Coding harnesses register `fnox mcp` so agents can run commands with secrets injected and stdout/stderr scrubbed to `[REDACTED]` without reading raw secret values.
 
-## Follow-up at `v1.0`: YubiKey break-glass and `pam_u2f`
+## YubiKey hardware inventory and break-glass
 
-During milestones `v0.2` through `v0.5`, `my.identity.yubikeySshKeys` and `my.identity.yubikeyU2fKeys` remain empty by design so evaluation succeeds without hardware keys enrolled yet. Once `v1.0` lands and key rollover begins:
+Two visually identical YubiKey 5C Nano tokens (firmware `5.7.4`, USB interfaces `FIDO` and `CCID`, `Yubico OTP` disabled, FIDO2 PIN set, OATH and OpenPGP empty) hold resident break-glass SSH keys (`verify-required`) and NixOS `pam_u2f` registrations (`origin = appid = pam://nix-config`). Identify which physical key is plugged in with `ykman info`:
 
-1. Enroll the primary and backup YubiKeys for FIDO2 SSH (`ed25519-sk`) and `pam_u2f` (`pamu2fcfg -n -o pam://nix-config -i pam://nix-config`).
-2. Populate `my.identity.yubikeySshKeys` and `my.identity.yubikeyU2fKeys` in `profiles/identity.nix`.
-3. Rebuild the fleet so OpenSSH break-glass keys and NixOS `pam_u2f` (`sudo-rs` and `polkit`) activate automatically.
+| Role | Serial | FIDO2 SSH resident user | PIV Slot 82 (`age-plugin-yubikey`) |
+| --- | --- | --- | --- |
+| Primary | `35904923` | `nix-config-primary` | `nomos-primary` (`age1tag1q2xxhz6gm9v3jvk2k4ud94fpa9p0l6rvg6fushf0zcpdcpdmdzgf5a3p3uw`) |
+| Backup | `27235456` | `nix-config-backup` | `nomos-backup` (`age1tag1qvjk8kdulzd5kxq7sxc2f85zw7lgkfa2v68suxrsfx5k7rpfzc0ry9fudtt`) |
+
+Both keys are enrolled in `my.identity.yubikeySshKeys` and `my.identity.yubikeyU2fKeys` in `profiles/identity.nix`. To log in to any host from a recovery machine with only a YubiKey, fetch its resident stub key with `nix shell nixpkgs#openssh -c ssh-keygen -K` (PIN and touch required) and pass the downloaded `id_ed25519_sk_rk_nix-config-*` file to `ssh -i`.
