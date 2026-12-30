@@ -278,11 +278,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798600324,
-        "narHash": "sha256-vrKkGYfUm3oPQJMbPNaSaJgMY5vc8FnmfkAmEY7L2Bc=",
+        "lastModified": 1798625128,
+        "narHash": "sha256-UJsOFe6Ii5MK8bjpIAvvWugGlc5MQIulBgBoJhVvVmI=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "8f0de8fd48aba2406b21f8b00e989374415726c8",
+        "rev": "92be9b8251824b857fdc27ace1b413b00a3a53d3",
         "type": "github"
       },
       "original": {
@@ -324,11 +324,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1798603979,
-        "narHash": "sha256-uYNxu3HWOX0GzMJNvDzgvmCrnIJzj2/y29p1T5or6q0=",
+        "lastModified": 1798655651,
+        "narHash": "sha256-nb6QxzuqyErWt8hbcDYg0xcRVZFnga/LR2e6NW+ubPo=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "d4e4fd67b8c300be9b78c478fc98297132bc0f2f",
+        "rev": "3ac1f71c76de425ae1849ceb278f9b54c829af8e",
         "type": "github"
       },
       "original": {
@@ -513,11 +513,11 @@
     },
     "nixpkgs_4": {
       "locked": {
-        "lastModified": 1798465808,
-        "narHash": "sha256-5MIUMnEVzI7fB5zVYtp7fVQCyDzDlwexov826oEZs/E=",
+        "lastModified": 1798585937,
+        "narHash": "sha256-cFFBlN1oB3vUYCTO5xXnLITRXejvLt/Nu7qx63hJFRs=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "c4761e97a7a1219b83355ea42658cecc5f6d9b40",
+        "rev": "0a961f2ba865a8881a7689536f72d7a37a9b0c9b",
         "type": "github"
       },
       "original": {
@@ -590,11 +590,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797896225,
-        "narHash": "sha256-ltlOrjDTtPHIBweZzvm1/qiryi9aKr3Zk8NAH9gSzXo=",
+        "lastModified": 1798657556,
+        "narHash": "sha256-OTdH9FnN43M3gtMAq0KNI8di7PL/+r32eluBMQ+weJQ=",
         "owner": "solforged",
         "repo": "periplus",
-        "rev": "ac67234d06c56eb5787f1fcfd32f2b58ea37190d",
+        "rev": "ac20b9099617a21dedaa1d6ce7e92ce830c43470",
         "type": "github"
       },
       "original": {
@@ -667,11 +667,11 @@
     "solforge-theme": {
       "flake": false,
       "locked": {
-        "lastModified": 1798600466,
-        "narHash": "sha256-6RzEf3vkkfXCLQLhwON2A0tHiDma3jp518kJtYR0d0c=",
+        "lastModified": 1798659718,
+        "narHash": "sha256-pl7DrePwdx1qSa1/lpfnZsQB7d3n/CXhE0pwi2+VrQw=",
         "owner": "solforged",
         "repo": "solforge-theme",
-        "rev": "8751866bad0d8049fc271e600158fc67aaf563b0",
+        "rev": "e989a9e74fabdff5312d092ba6687f3aad34a8a6",
         "type": "github"
       },
       "original": {
