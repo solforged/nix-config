@@ -205,7 +205,7 @@ in
   };
 
   networking = {
-    hostName = "hermes-gateway";
+    hostName = "nineveh";
     useDHCP = false;
     nameservers = [
       "1.1.1.1"
