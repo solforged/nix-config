@@ -47,14 +47,14 @@ let
   ];
 in
 {
+  imports = [ ./nix.nix ];
+
   options.my.cli = {
     enable = lib.mkEnableOption "core cross-platform CLI utilities, offline cheatsheets, Jujutsu, Lazygit, and scratch Python/uv runtime";
 
-    btopPackage = lib.mkOption {
-      type = lib.types.package;
-      default = pkgs.btop;
-      defaultText = lib.literalExpression "pkgs.btop";
-      description = "btop package to install (override to pkgs.btop-cuda on NVIDIA hosts).";
+    btopPackage = lib.mkPackageOption pkgs "btop" {
+      example = "pkgs.btop-cuda";
+      extraDescription = "Use the CUDA variant on NVIDIA hosts.";
     };
   };
 

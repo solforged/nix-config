@@ -53,6 +53,7 @@ in
         vimAlias = true;
         plugins = [
           treesitter
+          pkgs.vimPlugins.nvim-treesitter-context
           pkgs.vimPlugins.gitsigns-nvim
           pkgs.vimPlugins.mini-nvim
           pkgs.vimPlugins.which-key-nvim

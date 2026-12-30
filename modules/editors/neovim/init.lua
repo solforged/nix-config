@@ -51,17 +51,89 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
+-- Indent guides only make sense in file buffers, not help, terminals or pickers.
+vim.api.nvim_create_autocmd({ "FileType", "TermOpen" }, {
+  group = group,
+  callback = function(ev)
+    if vim.bo[ev.buf].buftype ~= "" then
+      vim.b[ev.buf].miniindentscope_disable = true
+    end
+  end,
+})
+
 require("mini.pairs").setup()
 require("mini.pick").setup()
 require("mini.statusline").setup()
 require("mini.surround").setup()
+require("mini.extra").setup() -- adds the `diagnostic` and `lsp` pickers to mini.pick
+require("mini.ai").setup({
+  -- Keep the built-in `an`/`in` (node selection) and `al`/`il` mappings.
+  mappings = { around_next = "aN", inside_next = "iN", around_last = "aL", inside_last = "iL" },
+  custom_textobjects = { B = require("mini.extra").gen_ai_spec.buffer() },
+  n_lines = 500, -- Nix attribute sets are often long.
+})
+require("mini.bracketed").setup({
+  comment = { suffix = "k" }, -- `]c` stays "next change" in diff mode.
+  undo = { suffix = "" }, -- Would remap `u` and `<C-r>`.
+})
+local indentscope = require("mini.indentscope")
+indentscope.setup({
+  symbol = "│",
+  draw = { animation = indentscope.gen_animation.none() },
+})
+require("treesitter-context").setup({ max_lines = 5 })
 require("gitsigns").setup()
 require("which-key").setup()
+
+-- This repository, in any checkout or worktree.
+local function is_fleet(root)
+  for _, path in ipairs({ "lib/mkSystem.nix", "hosts/amarna", "hosts/hyperion" }) do
+    if not vim.uv.fs_stat(vim.fs.joinpath(root, path)) then
+      return false
+    end
+  end
+  return true
+end
+
+-- nixd and nixfmt come from a project's devShell; without them Nix files open as plain buffers.
+vim.lsp.config("nixd", {
+  cmd = { "nixd" },
+  filetypes = { "nix" },
+  root_dir = function(bufnr, on_dir)
+    if vim.fn.executable("nixd") == 1 then
+      on_dir(vim.fs.root(bufnr, { "flake.nix", ".git" }))
+    end
+  end,
+  settings = { nixd = { formatting = { command = { "nixfmt" } } } },
+  before_init = function(_, config)
+    if not (config.root_dir and is_fleet(config.root_dir)) then
+      return
+    end
+    local flake = "(builtins.getFlake " .. vim.json.encode(config.root_dir) .. ")"
+    local hyperion = flake .. ".darwinConfigurations.hyperion"
+    local amarna = flake .. ".nixosConfigurations.amarna"
+    local this_platform = vim.uv.os_uname().sysname == "Darwin" and hyperion or amarna
+    local settings = config.settings.nixd
+    settings.nixpkgs = { expr = this_platform .. ".pkgs" }
+    settings.options = {
+      darwin = { expr = hyperion .. ".options" },
+      nixos = { expr = amarna .. ".options" },
+      -- `hm` is an alias option without sub-options, so expose Home Manager's tree under it.
+      ["home-manager"] = {
+        expr = "{ hm = " .. this_platform .. ".options.home-manager.users.type.getSubOptions [ ]; }",
+      },
+    }
+  end,
+})
+vim.lsp.enable("nixd")
 
 local map = vim.keymap.set
 map("n", "<Esc>", "<cmd>nohlsearch<cr>", { desc = "Clear search highlight" })
 map("n", "<leader>ff", "<cmd>Pick files<cr>", { desc = "Find files" })
 map("n", "<leader>fg", "<cmd>Pick grep_live<cr>", { desc = "Live grep" })
 map("n", "<leader>fb", "<cmd>Pick buffers<cr>", { desc = "Find buffers" })
+map("n", "<leader>fd", "<cmd>Pick diagnostic<cr>", { desc = "Find diagnostics" })
+map("n", "<leader>fs", "<cmd>Pick lsp scope='document_symbol'<cr>", { desc = "Find document symbols" })
+map("n", "<leader>cf", vim.lsp.buf.format, { desc = "Format buffer" })
 map("n", "<leader>w", "<cmd>write<cr>", { desc = "Save buffer" })
 map("n", "<leader>q", "<cmd>quit<cr>", { desc = "Quit window" })

@@ -11,9 +11,7 @@ let
   themeCfg = config.my.theme;
   mono = themeCfg.font.mono;
 
-  dark = builtins.fromTOML (
-    builtins.readFile "${themeCfg.source}/palettes/${themeCfg.name}-dark.toml"
-  );
+  dark = lib.importTOML "${themeCfg.source}/palettes/${themeCfg.name}-dark.toml";
   rgb = c: "rgb(${lib.toLower (lib.removePrefix "#" c)})";
 
   # Hyprland 0.57 Lua config parses strings as single colors; gradients need
@@ -63,77 +61,15 @@ let
     ${lib.getExe pkgs.libnotify} -i "$file" "Screenshot saved" "$file"
   '';
 
-  # Conditional app-summon roster mirroring macOS skhd bindings.
-  summonApps =
-    lib.optional config.my.tern.enable {
-      name = "tern";
-      key = "t";
-      classes = [ "so.stencil.tern" ];
-      exec = [ "tern" ];
-    }
-    ++ lib.optional config.my.ghostty.enable {
-      name = "ghostty";
-      key = "T";
-      classes = [
-        "com.mitchellh.ghostty"
-        "ghostty"
-      ];
-      exec = [
-        "ghostty"
-        "xdg-terminal-exec"
-      ];
-    }
-    ++ lib.optional config.my.workstationApps.enable {
-      name = "browser";
-      key = "b";
-      classes = [
-        "brave-browser"
-        "chromium"
-      ];
-      exec = [ "brave" ];
-    }
-    ++ lib.optionals (config.my.workstationApps.enable && config.my.workstationApps.personal) [
-      {
-        name = "obsidian";
-        key = "n";
-        classes = [
-          "md.obsidian.Obsidian"
-          "obsidian"
-        ];
-        exec = [ "obsidian" ];
-      }
-      {
-        name = "signal";
-        key = "c";
-        classes = [ "signal" ];
-        exec = [ "signal-desktop" ];
-      }
-    ]
-    ++ lib.optional config.my.onePassword.desktop {
-      name = "onepassword";
-      key = "o";
-      classes = [
-        "com.onepassword.OnePassword"
-        "1password"
-      ];
-      exec = [ "1password" ];
-      bring = true;
-    }
-    ++ [
-      {
-        name = "files";
-        key = "f";
-        classes = [ "org.gnome.Nautilus" ];
-        exec = [ "nautilus --new-window" ];
-        bring = true;
-      }
-    ]
-    ++ lib.optional config.my.gaming.enable {
-      name = "steam";
-      key = "s";
-      classes = [ "steam" ];
-      exec = [ "steam" ];
-    };
+  summonApps = map (app: app.linux // { inherit (app) name key; }) config.my.summon.apps;
+
+  summonHelpCmd = lib.escapeShellArgs [
+    (lib.getExe pkgs.zenity)
+    "--info"
+    "--no-markup"
+    "--title=Summon shortcuts"
+    "--text=${config.my.summon.reference}"
+  ];
 
   varsLua =
     "return "
@@ -153,11 +89,14 @@ let
       screenshot_region_cmd = lib.getExe screenshotRegion;
       screenshot_full_cmd = lib.getExe screenshotFull;
       summon_apps = summonApps;
+      summon_help_cmd = summonHelpCmd;
     }
     + "\n";
 in
 {
   config = lib.mkIf cfg.enable {
+    my.summon.enable = true;
+
     hm.wayland.windowManager.hyprland = {
       enable = true;
       configType = "lua";

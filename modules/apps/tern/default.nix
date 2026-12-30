@@ -24,29 +24,23 @@ let
     "solforge-light.css"
   ];
 
-  defaults = builtins.fromJSON (builtins.readFile ./defaults.json);
+  defaults = lib.importJSON ./defaults.json;
   overrides =
-    builtins.fromJSON (builtins.readFile ./settings.json)
+    lib.importJSON ./settings.json
     // {
       theme_dark = "${themeCfg.name}-dark";
       theme_light = "${themeCfg.name}-light";
     }
-    // lib.optionalAttrs (cfg.package != null) (
-      builtins.fromJSON (builtins.readFile ./managed-settings.json)
-    );
+    // lib.optionalAttrs (cfg.package != null) (lib.importJSON ./managed-settings.json);
 in
 {
   options.my.tern = {
     enable = lib.mkEnableOption "Tern terminal package, configuration, and themes";
 
-    package = lib.mkOption {
-      type = lib.types.nullOr lib.types.package;
-      default = pkgs.nix-config-tern;
-      defaultText = lib.literalExpression "pkgs.nix-config-tern";
-      description = ''
-        Tern package to install, or null to use an externally managed install
-        (such as self-updating /Applications/Tern.app on macOS).
-      '';
+    package = lib.mkPackageOption pkgs "Tern" {
+      default = "nix-config-tern";
+      nullable = true;
+      extraDescription = "Set to null for an external installation such as /Applications/Tern.app on macOS.";
     };
 
     remote = {

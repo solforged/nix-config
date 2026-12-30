@@ -3,6 +3,10 @@
 > Offline triage and recovery reference for fleet hosts.
 > Lookup keys: `Alt-T` (inline tldr), `Alt-Shift-H` (man + `&` filter in moor), `Ctrl-G` (navi), `Ctrl-R` (atuin), `hlp <cmd>`.
 
+- Open an offline fleet reference or recovery page:
+
+`tldr --no-auto-update {{nix-config|nix-rollback|fleet-ssh|fleet-signing|temenos|models|summon}}`
+
 - Find which process holds a listening TCP port:
 
 `lsof -iTCP:{{port}} -sTCP:LISTEN -P -n`

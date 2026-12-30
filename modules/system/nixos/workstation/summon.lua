@@ -192,6 +192,13 @@ for _, leader in ipairs(LEADERS) do
   })
 end
 
+hl.window_rule({
+  name = "summon-reference",
+  match = { title = "^Summon shortcuts$" },
+  float = true,
+  center = true,
+})
+
 hl.define_submap(SUBMAP, function()
   for _, app in ipairs(APPS) do
     hl.bind(key_spec(app.key), function()
@@ -202,6 +209,11 @@ hl.define_submap(SUBMAP, function()
       end
     end, { description = "Summon " .. app.name })
   end
+  -- `?`
+  hl.bind("SHIFT + slash", function()
+    set_submap("reset")
+    hl.exec_cmd(vars.summon_help_cmd)
+  end, { description = "Summon shortcut reference" })
   hl.bind("escape", hl.dsp.submap("reset"))
   hl.bind("CTRL + c", hl.dsp.submap("reset"))
 end)

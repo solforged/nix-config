@@ -20,6 +20,8 @@ nix run ~/src/nix-config#provision -- backup /mnt/usb
 
 `provision backup` creates `<host>-backup.tar.zst` containing `/home/<user>` (excluding `.cache`, Steam, containers, and Trash), `/var/lib/tailscale`, and any `/etc/nix-config/*-smb.cred` files.
 
+The archive is compressed, not encrypted. Use an encrypted destination and test the archive before erasing the old disk (`zstd -t /mnt/usb/amarna-backup.tar.zst`). Check that you can unlock the destination from the installer without the old system.
+
 ## Step 2: Prepare UEFI firmware
 
 Reboot into UEFI firmware setup and open Secure Boot > Key Management:
@@ -32,16 +34,25 @@ From a root shell on the live ISO, confirm the NVMe device matches `hosts/amarna
 
 ## Step 3: Erase, restore, and install
 
-Run the installer from the live ISO as root. To restore a backup archive:
+Before erasing anything, verify that the live ISO can evaluate the full target [from a cold store](./bootstrap.md#before-starting-from-a-cold-store). Pin one revision for the preflight and install so a push cannot change the target between them. From the live ISO as root:
 
 ```sh
-nix run github:solforged/nix-config#provision -- install /media/usb amarna
+ref=github:solforged/nix-config
+rev=$(nix flake metadata --json "$ref" | jq -er .revision)
+export FLAKE="$ref/$rev"
+nix eval --raw "$FLAKE#nixosConfigurations.amarna.config.system.build.toplevel.drvPath"
+```
+
+Stop on any error. Evaluation alone does not download the whole system. Check network and cache access as well. To restore a backup archive:
+
+```sh
+nix run "$FLAKE#provision" -- install /media/usb amarna
 ```
 
 For a clean install without a backup archive:
 
 ```sh
-nix run github:solforged/nix-config#provision -- install --fresh amarna
+nix run "$FLAKE#provision" -- install --fresh amarna
 ```
 
 Before touching the disk, `provision install` verifies `SetupMode = 1`, non-empty `dbx`, `/dev/tpmrm0`, the target block device derived from `disko.devices.disk`, and `<host>-backup.tar.zst` (unless `--fresh` is passed). After confirmation and LUKS passphrase entry (held on installer tmpfs and shredded on exit), it performs these steps in order:

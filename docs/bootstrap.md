@@ -2,6 +2,14 @@
 
 This guide covers first-time activation with `./bootstrap`, migrating existing Macs from legacy tooling, post-bootstrap host checks, and shell recovery. For fresh bare-metal NixOS installation with full-disk encryption, see [secure-boot.md](./secure-boot.md).
 
+## Before starting from a cold store
+
+A machine that already has the flake inputs can hide a missing network or credential dependency. Run `nix flake archive .` from the checkout to fetch the pinned sources while you have access. If you add a private input, make sure a fresh install can fetch it before the first switch configures your login agent.
+
+For recovery media, `nix flake archive --to file:///path/to/recovery-cache .` copies the flake and its input sources to a local binary cache. It does not include all the built packages. Keep the cache on encrypted storage and rehearse the build with the intended access and cache settings before retiring the old machine.
+
+If bootstrap says a declared host is missing, run the corresponding `nix eval` command under [Updates and rollback](#updates-and-rollback) directly. It shows evaluation and input fetch errors that the host probe hides.
+
 ## Running bootstrap
 
 Run `./bootstrap` from the root of this repository on the target machine:
@@ -94,6 +102,10 @@ Apply normal configuration changes with `nh`:
 nh darwin switch              # macOS (nix-darwin)
 nh os switch                  # NixOS
 ```
+
+A generation rollback restores the system packages and services. Reactivation also restores managed Home Manager links. It does not restore a snapshot of your home directory. The mutable configuration merger preserves local values unless a rule overrides or prunes them. Keep separate backups for user files, credentials and app settings. Check Homebrew installs, downloaded model weights and hardware enrollment separately.
+
+With a working shell, `fleet-doc bootstrap` opens the installed copy of this guide without a checkout. `tldr --no-auto-update nix-rollback` lists generation commands. If the new login shell fails, use your still-open session or start `/bin/zsh -f` on macOS to skip user startup files.
 
 When a change breaks activation or login, recover directly from a shell:
 

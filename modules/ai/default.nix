@@ -36,6 +36,7 @@ in
     instructions = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = ./AGENTS.md;
+      defaultText = lib.literalExpression "./AGENTS.md";
       description = "Global agent instructions file wired to all enabled harnesses.";
     };
 

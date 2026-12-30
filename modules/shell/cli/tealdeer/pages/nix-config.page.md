@@ -1,44 +1,31 @@
 # nix-config
 
-> Declarative macOS (`hyperion`, `aster`, `sigil`) and NixOS (`amarna`) fleet flake.
-> More information: <https://github.com/solforged/nix-config>.
+> Look up the installed fleet configuration without a checkout. Use Alt-T on an empty prompt for emergency help.
 
-- Switch this macOS host to the current flake checkout:
+- Read the host matrix or the walkthrough for editing and inspecting the fleet:
 
-`nh darwin switch`
+`fleet-doc {{fleet|reading}}`
 
-- Switch this NixOS host to the current flake checkout:
+- Read the bootstrap, signing or Secure Boot runbook:
 
-`nh os switch`
+`fleet-doc {{bootstrap|signing|secure-boot}}`
 
-- Preview a macOS switch without activating:
+- Read the generated option reference for one platform:
 
-`nh darwin build`
+`fleet-doc {{darwin|nixos}}`
 
-- Run all flake evaluations, linters, and sandboxed tests:
+- Search the installed option declarations without fetching upstream indexes:
 
-`nix flake check`
+`ns --fleet {{my.tern}}`
 
-- Run fast changed-files linters inside the dev shell:
+- Browse the checkout, including changes since the last switch:
 
-`nix develop --command lint`
+`nix-inspect -p "$NH_FLAKE"`
 
-- Format all Nix files in the repository:
+- Open the REPL on the configuration pinned at activation:
 
-`nix fmt`
+`nix repl nix-config`
 
-- Update flake inputs and rebuild:
+- Look up desktop shortcuts, maintenance or recovery procedures:
 
-`nix flake update && nh darwin switch`
-
-- Initialize a new project dev shell from an offline template (`python`, `node`, `bun`, `rust`):
-
-`nix flake init -t nix-config#{{python}}`
-
-- Sign outgoing commits and push (required for `sigil` signed-pull verification):
-
-`git sp`
-
-- Check or trigger the signed-pull auto-update daemon on `sigil`:
-
-`sudo launchctl print system/org.nixos.nix-config-auto-update && sudo nix-config-auto-update --check-only`
+`tldr --no-auto-update {{summon|fleet-update|nix-rollback|fleet-ssh|fleet-signing|temenos|models}}`

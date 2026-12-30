@@ -18,6 +18,7 @@
     source = lib.mkOption {
       type = lib.types.path;
       default = inputs.solforge-theme;
+      defaultText = lib.literalExpression "inputs.solforge-theme";
       description = "Source tree providing native Orrery and Solforge theme files.";
     };
 

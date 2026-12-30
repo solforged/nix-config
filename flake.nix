@@ -47,9 +47,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Private until its first release, so it is fetched with our SSH key.
     periplus = {
-      url = "git+ssh://git@github.com/solforged/periplus";
+      url = "github:solforged/periplus";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -112,6 +111,10 @@
         {
           inherit (s.prose) vale;
           vale-style-llmtics = s.prose.style;
+          fleet-manual = import ./lib/manual.nix {
+            inherit self;
+            pkgs = nixpkgs.legacyPackages.${system};
+          };
           temenos-guest = temenosGuest.bundle;
         }
         // lib.optionalAttrs (system == "x86_64-linux") {

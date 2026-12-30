@@ -41,6 +41,10 @@ nix develop                   # Enter the dev shell (includes the local lint hel
 
 ## Documentation
 
+After switching, `fleet-doc` opens the installed handbook. Use `fleet-doc bootstrap` for recovery, `ns --fleet` to search the two local option indexes, or `ns` to include upstream packages, functions and options. Press Alt-T at an empty Zsh prompt for offline emergency help. On workstations tap Caps Lock, then `?` for app shortcuts.
+
+From the checkout, `nix build .#fleet-manual` writes the guides and both `my.*` references (Markdown and JSON) under `result/share/doc/nix-config/`. See [Reading and changing the fleet](./docs/reading.md) (`fleet-doc reading`) for the REPL and editor workflow.
+
 - [docs/fleet.md](./docs/fleet.md): Host matrix, profile composition, module layout, and overlay packages.
 - [docs/bootstrap.md](./docs/bootstrap.md): Host cutover, post-bootstrap checks, updates, and rollback.
 - [docs/signing.md](./docs/signing.md): Two-plane SSH access, Git signing, phone approval, and `fnox`.

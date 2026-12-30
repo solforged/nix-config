@@ -2,6 +2,8 @@
 
 This repository declares four physical machines and one NixOS test VM from a single flake (`flake.nix`). Shared behavior lives in composable profiles under `profiles/`, while hardware and role deltas live under `hosts/<host>/default.nix`.
 
+See [Reading and changing the fleet](./reading.md) (`fleet-doc reading`) for the editing guide, REPL walkthrough, option search, Neovim keys and desktop shortcut help.
+
 ## Hosts
 
 | Host | Platform | Role | Profiles | Notable host settings |
@@ -35,9 +37,9 @@ Modules are grouped by domain under `modules/`:
 modules/
 ├── base/         # nixpkgs overlay, Home Manager wiring, nh, theme, fonts
 ├── shell/        # cli (jj, lazygit, tealdeer, navi, hk, uv), git, ssh, zsh
-├── editors/      # neovim (colocated LazyVim Lua tree)
+├── editors/      # Neovim (Home Manager plugins and grammars, native init.lua)
 ├── ai/           # AGENTS.md, hooks, skills, vale, antigravity, claude-code, hermes, memory, omp, ovnfs
-├── apps/         # ghostty, periplus, tern, workstation, media, gaming
+├── apps/         # ghostty, periplus, tern, workstation, media, gaming, summon
 ├── security/     # 1password, secrets (fnox + age-se), sudo, yubikey
 ├── services/     # tailscale, tailnet-ssh, auto-update
 └── system/

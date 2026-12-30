@@ -39,6 +39,36 @@ sudo nix-config-auto-update --check-only
 $ input: printf 'nixpkgs\nhome-manager\nnix-darwin\nsolforge-theme\n'
 $ template: printf 'python\nnode\nbun\nrust\n'
 
+% nix-config, nix, repl, inspect, options
+
+# Browse evaluated hosts and options with vim keys (dot jumps to a path)
+nix-inspect -p "$NH_FLAKE"
+
+# Explore the checkout in the REPL: try :p darwinConfigurations.hyperion.options.my.tern.enable.definitionsWithLocations
+nix repl "$NH_FLAKE"
+
+# Inspect one host in the REPL: try config.my.fonts.enable or :p options.my.fonts.enable.files
+nix repl "$NH_FLAKE#<host>"
+
+# Explain an option: effective value, declared default, source and winning definitions
+nix eval --json "$NH_FLAKE#<host>.options.my.<option>" --apply 'o: { inherit (o) value declarations definitionsWithLocations highestPrio; default = o.default or null; }' | jq
+
+# Compare a boolean setting on all hosts
+nix eval --json --impure --expr 'let f = builtins.getFlake (builtins.getEnv "NH_FLAKE"); in builtins.mapAttrs (_: h: h.config.my.<option>) (f.darwinConfigurations // f.nixosConfigurations)' | jq
+
+# Search packages, Nix functions, upstream options and the fleet manual
+ns
+
+# Search only the installed fleet options without network access
+ns --fleet
+
+# Read an offline fleet guide or platform option reference
+fleet-doc <topic>
+
+$ host: printf 'darwinConfigurations.hyperion\ndarwinConfigurations.aster\ndarwinConfigurations.sigil\nnixosConfigurations.amarna\nnixosConfigurations.vm-linux\n'
+$ option: printf 'fonts.enable\ntern.enable\nai.local.parakeet.enable\nai.local.glimmer.enable\nssh.fleetAliases\nautoUpdate.enable\n'
+$ topic: printf 'fleet\nreading\nbootstrap\nsigning\nsecure-boot\ndarwin\nnixos\n'
+
 % hk, lint
 
 # Run hk checks across every file

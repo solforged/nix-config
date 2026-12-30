@@ -518,17 +518,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1797896039,
-        "narHash": "sha256-29t0I9S3dJupuKnvrphCMbC2gTZWrG3RyG4xhMtq+GI=",
-        "ref": "refs/heads/main",
-        "rev": "6f3dc03bed4806a8f8eec9fbbbd0af058cfd5f4c",
-        "revCount": 16,
-        "type": "git",
-        "url": "ssh://git@github.com/solforged/periplus"
+        "lastModified": 1797896225,
+        "narHash": "sha256-ltlOrjDTtPHIBweZzvm1/qiryi9aKr3Zk8NAH9gSzXo=",
+        "owner": "solforged",
+        "repo": "periplus",
+        "rev": "ac67234d06c56eb5787f1fcfd32f2b58ea37190d",
+        "type": "github"
       },
       "original": {
-        "type": "git",
-        "url": "ssh://git@github.com/solforged/periplus"
+        "owner": "solforged",
+        "repo": "periplus",
+        "type": "github"
       }
     },
     "pre-commit": {

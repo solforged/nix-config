@@ -9,8 +9,10 @@ let
   cfg = config.my.darwin.desktop;
   skhdBin = lib.getExe config.services.skhd.package;
 
-  summon =
-    key: app: ''leader < ${key} : ${skhdBin} -k "escape"; /usr/bin/open -a ${lib.escapeShellArg app}'';
+  summon = key: command: ''leader < ${key} : ${skhdBin} -k "escape"; ${command}'';
+  skhdKey = key: if key == lib.toLower key then key else "shift - ${lib.toLower key}";
+  # AppleScript string literals accept JSON's escapes, keeping the command on one line.
+  referenceDialog = ''display dialog ${builtins.toJSON config.my.summon.reference} with title "Summon shortcuts" buttons {"Close"} default button "Close"'';
 
   skhdConfig = lib.concatStringsSep "\n" (
     [
@@ -24,20 +26,13 @@ let
       "leader < ctrl - c ; default"
       ""
     ]
-    ++ lib.optional config.my.tern.enable (
-      summon "t" (if config.my.tern.package != null then "/Applications/Nix Apps/Tern.app" else "Tern")
-    )
-    ++ lib.optional config.my.ghostty.enable (summon "shift - t" "Ghostty")
-    ++ lib.optional config.my.workstationApps.enable (summon "b" "Brave Browser")
-    ++ lib.optional (config.my.workstationApps.enable && config.my.workstationApps.personal) (
-      summon "n" "Obsidian"
-    )
-    ++ lib.optional (config.my.workstationApps.enable && config.my.workstationApps.personal) (
-      summon "c" "Signal"
-    )
-    ++ lib.optional config.my.onePassword.desktop (summon "o" "1Password")
-    ++ [ (summon "f" "Finder") ]
-    ++ lib.optional config.my.gaming.enable (summon "s" "Steam")
+    ++ map (
+      app: summon (skhdKey app.key) "/usr/bin/open -a ${lib.escapeShellArg app.mac}"
+    ) config.my.summon.apps
+    # shift - 0x2C is `?`.
+    ++ [
+      (summon "shift - 0x2C" "/usr/bin/osascript -e 'tell me to activate' -e ${lib.escapeShellArg referenceDialog}")
+    ]
   );
 in
 {
@@ -46,6 +41,8 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    my.summon.enable = true;
+
     # Map Caps Lock (0x700000039) to F13 (0x700000068) and clear macOS's
     # built-in Caps Lock tap delay without Karabiner. Runs as a root
     # LaunchDaemon so macOS 14.2+ accepts UserKeyMapping without TCC friction.
