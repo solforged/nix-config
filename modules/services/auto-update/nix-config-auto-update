@@ -2,7 +2,7 @@
 # Verified fast-forward flake pull and activation for nix-config.
 # Fails closed unless allowed_signers has at least one authorized key,
 # the target commit is a strict fast-forward from last-applied-rev, and
-# its SSH signature verifies as trusted ('G').
+# the SSH signatures of it and of every commit since verify as trusted ('G').
 set -euo pipefail
 
 usage() {
@@ -184,6 +184,21 @@ sig_status="$(
 )"
 if [ "$sig_status" != "G" ]; then
     die "commit $target_rev signature status is '${sig_status}' (expected 'G')"
+fi
+
+# The commits between the last applied one and this one as well. A signed commit on top of
+# an unsigned one would otherwise vouch for changes its signer may never have read.
+if [ -s "$last_rev_file" ]; then
+    statuses="$(
+        git_safe -C "$repo_dir" \
+            -c gpg.format=ssh \
+            -c "gpg.ssh.allowedSignersFile=$allowed_signers" \
+            log --format='%H %G?' "${last_rev}..${target_rev}"
+    )"
+    untrusted="$(printf '%s\n' "$statuses" | grep -v ' G$' || true)"
+    if [ -n "$untrusted" ]; then
+        die "commits since $last_rev without a trusted signature: $(printf '%s' "$untrusted" | tr '\n' ' ')"
+    fi
 fi
 
 case "$mode" in

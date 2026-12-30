@@ -9,7 +9,7 @@ See [Reading and changing the fleet](./reading.md) (`fleet-doc reading`) for the
 | Host | Platform | Role | Profiles | Notable host settings |
 | --- | --- | --- | --- | --- |
 | `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
-| `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`monitorScale = 1.25`), nineveh CIFS mount, `gaming`, `media`, `kdeconnect` |
+| `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`monitorScale = 1.25`), nineveh CIFS mount, `gaming`, `media`, `kdeconnect` |
 | `nineveh` | `x86_64-linux` | Headless NixOS NAS (Minisforum N5 Pro) | `base`, `headless` | `disko.nix`, ZFS data pool `tank`, Samba `data` share, `secureBoot`, `rasdaemon`, `tern`, `autoUpdate.enable = true`, default LTS kernel for ZFS |
 | `aster` | `aarch64-darwin` | Secondary laptop (leaf) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `darwin.power.alwaysOn = "ac"`, `media`; `onePassword.allowFleetSsh = false` and `ssh.fleetAliases = false` |
 | `sigil` | `aarch64-darwin` | Headless Mac Studio (leaf) | `base`, `headless`, `personal`, `agents` | `tailnetSsh.autoPublish = true`, `autoUpdate.enable = true`, `ssh.fleetAliases = false` |

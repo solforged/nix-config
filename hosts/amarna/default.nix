@@ -83,6 +83,7 @@ in
       glimmer.enable = true;
       glimmerGguf.enable = true;
     };
+    autoUpdate.enable = true;
     gaming.enable = true;
     # 32" 4K monitor at 1.25x Hyprland scale renders 12pt larger than macOS HiDPI.
     ghostty.fontSize = 10;

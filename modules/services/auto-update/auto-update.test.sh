@@ -120,12 +120,34 @@ if run_updater "$tmp/allowed_signers" --dry-run >/dev/null 2>&1; then
     exit 1
 fi
 
+# 6. A trusted signature on top of an unsigned commit must not vouch for it.
+git -C "$tmp/work" reset -q --hard "$c2"
+printf 'v3-unsigned\n' >"$tmp/work/file.txt"
+git -C "$tmp/work" add file.txt
+git -C "$tmp/work" commit -q --no-gpg-sign -m "Unsigned commit"
+printf 'v4\n' >"$tmp/work/file.txt"
+git -C "$tmp/work" add file.txt
+git -C "$tmp/work" commit -q -S -m "Signed commit on top"
+git -C "$tmp/work" push -q --force origin main
+
+if out="$(run_updater "$tmp/allowed_signers" --dry-run 2>&1)"; then
+    echo "FAIL: expected an unsigned commit below a signed one to be rejected" >&2
+    exit 1
+fi
+case "$out" in
+    *"without a trusted signature"*) ;;
+    *)
+        echo "FAIL: expected the unsigned commit to be named, got: $out" >&2
+        exit 1
+        ;;
+esac
+
 # Restore remote main to fast-forward c2 from c1 for lock tests.
 git -C "$tmp/work" reset -q --hard "$c2"
 git -C "$tmp/work" push -q --force origin main
 printf '%s\n' "$c1" >"$tmp/state/last-applied-rev"
 
-# 6. Stale lock (dead PID) must be reclaimed automatically and cleaned on exit.
+# 7. Stale lock (dead PID) must be reclaimed automatically and cleaned on exit.
 (:) &
 dead_pid=$!
 wait "$dead_pid"
@@ -145,7 +167,7 @@ if [ -d "$tmp/state/lock" ]; then
     exit 1
 fi
 
-# 7. Active lock (live PID) must not be reclaimed.
+# 8. Active lock (live PID) must not be reclaimed.
 mkdir -p "$tmp/state/lock"
 printf '%s\n' "$$" >"$tmp/state/lock/pid"
 if run_updater "$tmp/allowed_signers" --dry-run >/dev/null 2>&1; then
@@ -154,4 +176,4 @@ if run_updater "$tmp/allowed_signers" --dry-run >/dev/null 2>&1; then
 fi
 rm -rf "$tmp/state/lock"
 
-echo "PASS: auto-update.test.sh (7/7)"
+echo "PASS: auto-update.test.sh (8/8)"

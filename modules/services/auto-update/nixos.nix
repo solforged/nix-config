@@ -11,6 +11,9 @@ in
     systemd = {
       services.nix-config-auto-update = {
         description = "Pull and apply signed nix-config updates";
+        # The updater runs the switch that would otherwise restart or stop it.
+        restartIfChanged = false;
+        unitConfig.X-StopOnRemoval = false;
         after = [ "network-online.target" ];
         wants = [ "network-online.target" ];
         path = [
