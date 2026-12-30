@@ -1,14 +1,12 @@
 {
   config,
+  hmLib,
   host,
-  inputs,
   lib,
   ...
 }:
 let
   cfg = config.my.darwin.desktop;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
   skhdBin = lib.getExe config.services.skhd.package;
 
   summon =
@@ -65,8 +63,8 @@ in
       };
 
       user.agents.skhd.serviceConfig = {
-        StandardOutPath = "${hmCfg.xdg.stateHome}/skhd.log";
-        StandardErrorPath = "${hmCfg.xdg.stateHome}/skhd.log";
+        StandardOutPath = "${config.hm.xdg.stateHome}/skhd.log";
+        StandardErrorPath = "${config.hm.xdg.stateHome}/skhd.log";
       };
     };
 
@@ -75,11 +73,9 @@ in
       inherit skhdConfig;
     };
 
-    home-manager.users.${host.user}.home.activation.ensureScreenshotsDir =
-      hmLib.dag.entryAfter [ "writeBoundary" ]
-        ''
-          run mkdir -p "${host.home}/Pictures/screenshots"
-        '';
+    hm.home.activation.ensureScreenshotsDir = hmLib.dag.entryAfter [ "writeBoundary" ] ''
+      run mkdir -p "${host.home}/Pictures/screenshots"
+    '';
 
     system.defaults = {
       NSGlobalDomain = {

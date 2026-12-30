@@ -1,17 +1,13 @@
 {
   config,
   host,
-  inputs,
   lib,
-  pkgs,
+  mkMutableConfig,
   ...
 }:
 let
   aiCfg = config.my.ai;
   cfg = aiCfg.claudeCode;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
-  mkMutableConfig = import ../../../lib/mkMutableConfig.nix { inherit hmLib lib pkgs; };
 
   # Credentials kept out of Claude's Read tool and sandboxed Bash.
   secretFiles = [
@@ -174,14 +170,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user} = {
+    hm = {
       # Home Manager's module installs the package and ships the shared MCP
       # servers as a personal plugin, which leaves ~/.claude.json alone.
       programs.claude-code = {
         enable = true;
         inherit (cfg) package;
         inherit (aiCfg) mcpServers;
-        configDir = "${hmCfg.home.homeDirectory}/.claude";
+        configDir = "${config.hm.home.homeDirectory}/.claude";
       };
 
       home = {
@@ -198,7 +194,7 @@ in
           };
 
         activation.claudeCodeSettings = mkMutableConfig {
-          path = "${hmCfg.home.homeDirectory}/.claude/settings.json";
+          path = "${config.hm.home.homeDirectory}/.claude/settings.json";
           format = "json";
           overrides = settings;
           pruneKeys = map (feature: feature.path) disabledFeatures;

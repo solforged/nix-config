@@ -16,7 +16,7 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        home-manager.users.${host.user}.home.packages = [
+        hm.home.packages = [
           pkgs.age-plugin-yubikey
           pkgs.yubikey-manager
         ];

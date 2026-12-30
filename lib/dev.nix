@@ -70,8 +70,6 @@ let
     ) pythonTestDirs
   );
 
-  # Fast inner-loop linter for changed or explicitly passed files without
-  # copying the whole checkout into /nix/store.
   lintScript = pkgs.writeShellApplication {
     name = "lint";
     runtimeInputs = [
@@ -87,99 +85,7 @@ let
       pkgs.typos
       pkgs.zsh
     ];
-    text = ''
-      repo_root="$(git rev-parse --show-toplevel)"
-
-      files=()
-      if [ "$#" -gt 0 ]; then
-        for arg in "$@"; do
-          if [ -e "$arg" ]; then
-            files+=("$(realpath --relative-to="$repo_root" "$arg")")
-          else
-            files+=("$arg")
-          fi
-        done
-        cd "$repo_root"
-      else
-        cd "$repo_root"
-        mapfile -t files < <(
-          {
-            git diff --name-only --diff-filter=ACMR HEAD 2>/dev/null \
-              || git diff --name-only --cached --diff-filter=ACMR
-            git ls-files --others --exclude-standard
-          } | sort -u
-        )
-      fi
-
-      existing=()
-      nix_files=()
-      nix_lint_files=()
-      md_files=()
-      prose_files=()
-      zsh_files=()
-      sh_files=()
-
-      for f in "''${files[@]}"; do
-        [ -f "$f" ] || continue
-        existing+=("$f")
-        case "$f" in
-          *.nix)
-            nix_files+=("$f")
-            case "$f" in
-              hosts/*/hardware-configuration.nix) ;;
-              *) nix_lint_files+=("$f") ;;
-            esac
-            ;;
-          *.md)
-            md_files+=("$f")
-            case "$f" in
-              styles/tests/*) ;;
-              *) prose_files+=("$f") ;;
-            esac
-            ;;
-          *.zsh)
-            zsh_files+=("$f")
-            ;;
-          *)
-            if [ -n "$(shfmt -f "$f")" ]; then
-              sh_files+=("$f")
-            fi
-            ;;
-        esac
-      done
-
-      if [ "''${#existing[@]}" -eq 0 ]; then
-        echo "lint: no matching files to check"
-        exit 0
-      fi
-
-      status=0
-      if [ "''${#nix_files[@]}" -gt 0 ]; then
-        nixfmt --check "''${nix_files[@]}" || status=1
-      fi
-      if [ "''${#nix_lint_files[@]}" -gt 0 ]; then
-        for f in "''${nix_lint_files[@]}"; do
-          statix check "$f" || status=1
-        done
-        deadnix --fail "''${nix_lint_files[@]}" || status=1
-      fi
-      if [ "''${#md_files[@]}" -gt 0 ]; then
-        rumdl check --config .rumdl.toml --no-cache "''${md_files[@]}" || status=1
-      fi
-      if [ "''${#prose_files[@]}" -gt 0 ]; then
-        vale --config=.vale.ini --no-wrap "''${prose_files[@]}" || status=1
-      fi
-      for f in "''${zsh_files[@]}"; do
-        zsh -n "$f" || status=1
-      done
-      for f in "''${sh_files[@]}"; do
-        shellcheck "$f" || status=1
-        shfmt -i 4 -ci -d "$f" || status=1
-      done
-      typos --isolated --config .typos.toml "''${existing[@]}" || status=1
-
-      exit "$status"
-    '';
+    text = builtins.readFile ./lint.sh;
   };
 in
 {
@@ -201,41 +107,17 @@ in
   };
 
   checks = {
-    formatting = pkgs.nixfmt-tree.check self;
-
-    # nixos-generate-config writes hosts/*/hardware-configuration.nix. `nix fmt`
-    # formats it; regenerating it shouldn't mean hand-fixing lints.
-    statix = pkgs.runCommand "check-statix" { } ''
+    # The dev shell's `lint` rules (nixfmt, statix, deadnix, rumdl, Vale,
+    # shellcheck, shfmt, zsh -n, typos) over the whole tree; lib/lint.sh owns them.
+    lint = pkgs.runCommand "check-lint" { } ''
+      export HOME="$TMPDIR"
       cd ${self}
-      ${lib.getExe pkgs.statix} check --ignore 'hosts/*/hardware-configuration.nix' .
-      touch "$out"
-    '';
-
-    deadnix = pkgs.runCommand "check-deadnix" { } ''
-      cd ${self}
-      ${lib.getExe pkgs.deadnix} --fail . --exclude hosts/*/hardware-configuration.nix
+      ${lib.getExe lintScript} --all
       touch "$out"
     '';
 
     secrets = pkgs.runCommand "check-secrets" { } ''
       ${lib.getExe pkgs.gitleaks} dir --no-banner --redact --verbose --log-level=warn ${self}
-      touch "$out"
-    '';
-
-    spelling = pkgs.runCommand "check-spelling" { nativeBuildInputs = [ pkgs.typos ]; } ''
-      cd ${self}
-      typos --isolated --config .typos.toml
-      touch "$out"
-    '';
-
-    # Fails only on error-level alerts (chat residue); warnings print.
-    prose = pkgs.runCommand "check-prose" { } ''
-      export HOME="$TMPDIR"
-      cd ${self}
-      mapfile -d "" files < <(find . -name '*.md' -not -path './styles/tests/*' -print0)
-      if [ "''${#files[@]}" -gt 0 ]; then
-        ${vale} --config=${self}/.vale.ini --no-wrap "''${files[@]}"
-      fi
       touch "$out"
     '';
 
@@ -257,35 +139,6 @@ in
       diff -u expected fired
       touch "$out"
     '';
-
-    markdown = pkgs.runCommand "check-markdown" { } ''
-      ${lib.getExe pkgs.rumdl} check --config ${self}/.rumdl.toml --no-cache ${self}
-      touch "$out"
-    '';
-
-    # shfmt -f finds shell files by extension and shebang.
-    shell-scripts =
-      pkgs.runCommand "check-shell-scripts"
-        {
-          nativeBuildInputs = [
-            pkgs.shellcheck
-            pkgs.shfmt
-            pkgs.zsh
-          ];
-        }
-        ''
-          cd ${self}
-          shfmt -f . | while IFS= read -r script; do
-            case "$script" in
-              *.zsh) zsh -n "$script" ;;
-              *)
-                shellcheck "$script"
-                shfmt -i 4 -ci -d "$script"
-                ;;
-            esac
-          done
-          touch "$out"
-        '';
 
     # Runs every file matching node's default test patterns when present.
     node-tests = pkgs.runCommand "check-node-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''

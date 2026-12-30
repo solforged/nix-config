@@ -1,15 +1,13 @@
 {
   config,
+  hmLib,
   host,
-  inputs,
   lib,
   pkgs,
   ...
 }:
 let
   cfg = config.my.media;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
   beetsConfig = pkgs.replaceVars ./beets.yaml {
     inherit (cfg) beetsDirectory;
   };
@@ -29,7 +27,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user} = {
+    hm = {
       home = {
         packages = [
           pkgs.beets
@@ -42,8 +40,8 @@ in
 
         activation.beetsDirs = hmLib.dag.entryAfter [ "linkGeneration" ] ''
           run mkdir -p \
-            ${lib.escapeShellArg "${hmCfg.xdg.dataHome}/beets"} \
-            ${lib.escapeShellArg "${hmCfg.xdg.stateHome}/beets"}
+            ${lib.escapeShellArg "${config.hm.xdg.dataHome}/beets"} \
+            ${lib.escapeShellArg "${config.hm.xdg.stateHome}/beets"}
         '';
       };
 

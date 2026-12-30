@@ -1,16 +1,13 @@
 {
   config,
   host,
-  inputs,
   lib,
+  mkMutableConfig,
   pkgs,
   ...
 }:
 let
   cfg = config.my.fnox;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
-  mkMutableConfig = import ../../../lib/mkMutableConfig.nix { inherit hmLib lib pkgs; };
   fnoxOverrides = builtins.fromTOML (builtins.readFile ./fnox.toml);
 in
 {
@@ -19,7 +16,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user}.home = {
+    hm.home = {
       packages = [
         pkgs.age
         pkgs.nix-config-fnox
@@ -29,7 +26,7 @@ in
       # Preserve host-local age-se providers and OP_SERVICE_ACCOUNT_TOKEN (env = false)
       # while keeping audit, MCP tool allowlist, and Agents vault wiring authoritative.
       activation.fnoxConfig = mkMutableConfig {
-        path = "${hmCfg.xdg.configHome}/fnox/config.toml";
+        path = "${config.hm.xdg.configHome}/fnox/config.toml";
         format = "toml";
         overrides = fnoxOverrides;
         mode = "600";

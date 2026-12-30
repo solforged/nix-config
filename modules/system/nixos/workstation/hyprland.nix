@@ -2,7 +2,6 @@
 # loads plain colocated hyprland.lua and summon.lua via Home Manager.
 {
   config,
-  host,
   lib,
   pkgs,
   ...
@@ -159,7 +158,7 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user}.wayland.windowManager.hyprland = {
+    hm.wayland.windowManager.hyprland = {
       enable = true;
       configType = "lua";
       package = config.programs.hyprland.package;

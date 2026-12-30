@@ -55,7 +55,7 @@ in
     ];
 
     # Keep status and explicit removal available after disabling a model.
-    home-manager.users.${host.user}.home.packages = lib.mkIf omp.enable (
+    hm.home.packages = lib.mkIf omp.enable (
       [ models ]
       ++ lib.optional cfg.glimmer.enable muse
       ++ lib.optional cfg.glimmerGguf.enable (import ./llama.nix { inherit pkgs; })

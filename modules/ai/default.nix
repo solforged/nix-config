@@ -1,6 +1,5 @@
 {
   config,
-  host,
   lib,
   pkgs,
   ...
@@ -94,7 +93,7 @@ in
         vale.enable = lib.mkDefault true;
       };
 
-      home-manager.users.${host.user}.home = {
+      hm.home = {
         packages = [ pkgs.nodejs ];
 
         file = {

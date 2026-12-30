@@ -9,12 +9,11 @@ let
   cfg = config.my.git;
   identity = config.my.identity;
   opCfg = config.my.onePassword;
-  hmCfg = config.home-manager.users.${host.user};
 
   expandHome =
     path:
     if lib.hasPrefix "~/" path then
-      "${hmCfg.home.homeDirectory}/${lib.removePrefix "~/" path}"
+      "${config.hm.home.homeDirectory}/${lib.removePrefix "~/" path}"
     else
       path;
 
@@ -34,7 +33,7 @@ let
 
   allowedSigners = identity.gitSigningKeys ++ identity.phoneSigningKeys;
   hasAllowedSigners = allowedSigners != [ ];
-  allowedSignersPath = "${hmCfg.xdg.configHome}/git/allowed_signers";
+  allowedSignersPath = "${config.hm.xdg.configHome}/git/allowed_signers";
 
   gitSignPkg = pkgs.replaceVarsWith {
     name = "nix-config-git-sign";
@@ -74,7 +73,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user} = {
+    hm = {
       home.packages = [
         gitSignPkg
         pkgs.gitleaks

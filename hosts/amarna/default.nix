@@ -1,6 +1,5 @@
 # amarna — bare-metal x86_64 NixOS workstation (controller; Ryzen 9 9950X, RTX PRO 6000 Blackwell).
 {
-  host,
   lib,
   pkgs,
   ...
@@ -110,7 +109,7 @@ in
     };
   };
 
-  home-manager.users.${host.user} = {
+  hm = {
     home.packages = [
       pkgs.python3Packages.huggingface-hub
     ];

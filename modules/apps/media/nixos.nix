@@ -1,6 +1,5 @@
 {
   config,
-  host,
   lib,
   pkgs,
   ...
@@ -18,7 +17,7 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user} = {
+    hm = {
       wayland.windowManager.hyprland.extraConfig = lib.mkIf workstationEnabled (
         lib.mkAfter ''
           -- Media window rules (modules/apps/media/nixos.nix).

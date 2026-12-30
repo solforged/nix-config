@@ -6,11 +6,8 @@
   pkgs,
   ...
 }:
-let
-  hmCfg = config.home-manager.users.${host.user};
-in
 {
-  home-manager.users.${host.user} = {
+  hm = {
     config = {
       xdg.enable = true;
 
@@ -22,20 +19,20 @@ in
         sessionPath = [ "$HOME/.local/bin" ];
 
         sessionVariables = {
-          CARGO_HOME = "${hmCfg.xdg.dataHome}/cargo";
-          DOCKER_CONFIG = "${hmCfg.xdg.configHome}/docker";
-          GNUPGHOME = "${hmCfg.xdg.dataHome}/gnupg";
-          GOMODCACHE = "${hmCfg.xdg.cacheHome}/go/mod";
-          GOPATH = "${hmCfg.xdg.dataHome}/go";
-          KUBECACHEDIR = "${hmCfg.xdg.cacheHome}/kube";
-          KUBECONFIG = "${hmCfg.xdg.configHome}/kube/config";
-          LESSHISTFILE = "${hmCfg.xdg.stateHome}/less_history";
-          NODE_REPL_HISTORY = "${hmCfg.xdg.stateHome}/node_repl_history";
-          NPM_CONFIG_CACHE = "${hmCfg.xdg.cacheHome}/npm";
-          NPM_CONFIG_USERCONFIG = "${hmCfg.xdg.configHome}/npm/npmrc";
-          PYTHON_HISTORY = "${hmCfg.xdg.stateHome}/python_history";
-          RUSTUP_HOME = "${hmCfg.xdg.dataHome}/rustup";
-          SQLITE_HISTORY = "${hmCfg.xdg.stateHome}/sqlite_history";
+          CARGO_HOME = "${config.hm.xdg.dataHome}/cargo";
+          DOCKER_CONFIG = "${config.hm.xdg.configHome}/docker";
+          GNUPGHOME = "${config.hm.xdg.dataHome}/gnupg";
+          GOMODCACHE = "${config.hm.xdg.cacheHome}/go/mod";
+          GOPATH = "${config.hm.xdg.dataHome}/go";
+          KUBECACHEDIR = "${config.hm.xdg.cacheHome}/kube";
+          KUBECONFIG = "${config.hm.xdg.configHome}/kube/config";
+          LESSHISTFILE = "${config.hm.xdg.stateHome}/less_history";
+          NODE_REPL_HISTORY = "${config.hm.xdg.stateHome}/node_repl_history";
+          NPM_CONFIG_CACHE = "${config.hm.xdg.cacheHome}/npm";
+          NPM_CONFIG_USERCONFIG = "${config.hm.xdg.configHome}/npm/npmrc";
+          PYTHON_HISTORY = "${config.hm.xdg.stateHome}/python_history";
+          RUSTUP_HOME = "${config.hm.xdg.dataHome}/rustup";
+          SQLITE_HISTORY = "${config.hm.xdg.stateHome}/sqlite_history";
         };
       };
 

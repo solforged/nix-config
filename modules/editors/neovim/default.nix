@@ -1,6 +1,5 @@
 {
   config,
-  host,
   lib,
   pkgs,
   ...
@@ -41,7 +40,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user} = {
+    hm = {
       xdg.dataFile = {
         "nvim/site/colors/orrery.lua".source = "${themeCfg.source}/nvim/colors/orrery.lua";
         "nvim/site/colors/solforge.lua".source = "${themeCfg.source}/nvim/colors/solforge.lua";

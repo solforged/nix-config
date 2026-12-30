@@ -1,18 +1,14 @@
 # Desktop toolkit theming, Brave color policy, and missing-only Dux Shell seeding.
 {
   config,
-  host,
-  inputs,
   lib,
+  mkMutableConfig,
   pkgs,
   ...
 }:
 let
   cfg = config.my.nixos.workstation;
   themeCfg = config.my.theme;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
-  mkMutableConfig = import ../../../../lib/mkMutableConfig.nix { inherit hmLib lib pkgs; };
 
   sans = themeCfg.font.sans;
   mono = themeCfg.font.mono;
@@ -47,7 +43,7 @@ in
       BrowserColorScheme = "device";
     };
 
-    home-manager.users.${host.user} = {
+    hm = {
       home = {
         sessionVariables.HYPRCURSOR_SIZE = cursorSize;
 
@@ -63,7 +59,7 @@ in
         # Missing-only seeding (overrides = {}) so Dux Shell UI edits persist across switches.
         activation = {
           dmsSettings = mkMutableConfig {
-            path = "${hmCfg.xdg.configHome}/dms/settings.json";
+            path = "${config.hm.xdg.configHome}/dms/settings.json";
             format = "json";
             defaults = dmsSettingsDefaults;
             overrides = { };
@@ -71,7 +67,7 @@ in
           };
 
           dmsSession = mkMutableConfig {
-            path = "${hmCfg.xdg.stateHome}/dms/session.json";
+            path = "${config.hm.xdg.stateHome}/dms/session.json";
             format = "json";
             defaults = dmsSessionDefaults;
             overrides = { };

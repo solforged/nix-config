@@ -1,8 +1,9 @@
 {
   config,
+  hmLib,
   host,
-  inputs,
   lib,
+  mkMutableConfig,
   pkgs,
   ...
 }:
@@ -11,14 +12,11 @@ let
   gitCfg = config.my.git;
   identity = config.my.identity;
   opCfg = config.my.onePassword;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
-  mkMutableConfig = import ../../../lib/mkMutableConfig.nix { inherit hmLib lib pkgs; };
 
   expandHome =
     path:
     if lib.hasPrefix "~/" path then
-      "${hmCfg.home.homeDirectory}/${lib.removePrefix "~/" path}"
+      "${config.hm.home.homeDirectory}/${lib.removePrefix "~/" path}"
     else
       path;
 
@@ -38,7 +36,7 @@ let
 
   allowedSigners = identity.gitSigningKeys ++ identity.phoneSigningKeys;
   hasAllowedSigners = allowedSigners != [ ];
-  allowedSignersPath = "${hmCfg.xdg.configHome}/git/allowed_signers";
+  allowedSignersPath = "${config.hm.xdg.configHome}/git/allowed_signers";
 
   naviCheats = [
     "files-text.cheat"
@@ -61,7 +59,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user} = {
+    hm = {
       home = {
         # python3 and uv are a scratch runtime for one-off scripts (`uv run --with`);
         # project toolchains belong in each repository's flake.nix devShell.
@@ -82,16 +80,16 @@ in
           # Use the terminal's 16-color palette and fg/bg for moor's own
           # highlighting while passing through ANSI escapes from bat/delta.
           MOOR = "-colors 16 -terminal-fg";
-          TEALDEER_CONFIG_DIR = "${hmCfg.xdg.configHome}/tealdeer";
-          NAVI_CONFIG = "${hmCfg.xdg.configHome}/navi/config.yaml";
-          NAVI_PATH = "${hmCfg.xdg.configHome}/navi/cheats";
+          TEALDEER_CONFIG_DIR = "${config.hm.xdg.configHome}/tealdeer";
+          NAVI_CONFIG = "${config.hm.xdg.configHome}/navi/config.yaml";
+          NAVI_PATH = "${config.hm.xdg.configHome}/navi/cheats";
         };
 
         activation = {
           # Keep ~/.config/gh/config.yml writable so `gh config set` works while
           # defaulting GitHub CLI operations to SSH.
           ghConfig = mkMutableConfig {
-            path = "${hmCfg.xdg.configHome}/gh/config.yml";
+            path = "${config.hm.xdg.configHome}/gh/config.yml";
             format = "yaml";
             defaults.git_protocol = "ssh";
             mode = "600";
@@ -100,7 +98,7 @@ in
           # Pre-create the tealdeer cache directory so offline custom pages work
           # before the first `tldr --update`.
           tealdeerCacheDir = hmLib.dag.entryAfter [ "linkGeneration" ] ''
-            run mkdir -p ${lib.escapeShellArg "${hmCfg.xdg.cacheHome}/tealdeer/tldr-pages"}
+            run mkdir -p ${lib.escapeShellArg "${config.hm.xdg.cacheHome}/tealdeer/tldr-pages"}
           '';
         };
       };

@@ -45,7 +45,7 @@ modules/
     └── nixos/    # base, hardening, nas, nvidia, secure-boot, workstation (Hyprland)
 ```
 
-Custom options live under `options.my.*`, keeping native configuration files colocated beside each module's `default.nix`. When a tool also writes runtime state to its own config file (such as `fnox`, `omp`, `agy`, `claude-code`, or `tern`), `lib/mkMutableConfig.nix` performs a three-layer merge of Nix defaults, existing host-local settings, and authoritative Nix overrides during Home Manager activation.
+Custom options live under `options.my.*`, keeping native configuration files colocated beside each module's `default.nix`. Modules are nix-darwin or NixOS modules that reach the primary user's Home Manager configuration through the `hm` alias from `modules/base/home-manager.nix`: write `hm.programs.git = …` and read `config.hm.xdg.configHome` instead of spelling out `home-manager.users.${host.user}`. When a tool also writes runtime state to its own config file (such as `fnox`, `omp`, `agy`, `claude-code`, or `tern`), `lib/mkMutableConfig.nix` performs a three-layer merge of Nix defaults, existing host-local settings, and authoritative Nix overrides during Home Manager activation.
 
 ## Hermes Agent
 

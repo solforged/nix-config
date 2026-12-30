@@ -3,21 +3,19 @@
   host,
   inputs,
   lib,
+  mkMutableConfig,
   pkgs,
   ...
 }:
 let
   cfg = config.my.tern;
   themeCfg = config.my.theme;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
-  mkMutableConfig = import ../../../lib/mkMutableConfig.nix { inherit hmLib lib pkgs; };
 
   configDir =
     if host.isDarwin then
-      "${hmCfg.home.homeDirectory}/Library/Application Support/Tern"
+      "${config.hm.home.homeDirectory}/Library/Application Support/Tern"
     else
-      "${hmCfg.xdg.configHome}/tern";
+      "${config.hm.xdg.configHome}/tern";
 
   themeFiles = [
     "orrery-dark.css"
@@ -70,7 +68,7 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        home-manager.users.${host.user} = {
+        hm = {
           home = {
             packages = lib.optional (host.isNixos && cfg.package != null) cfg.package;
 
@@ -136,7 +134,7 @@ in
           # Keep the user service running across logout and before graphical login.
           users.users.${host.user}.linger = lib.mkDefault true;
 
-          home-manager.users.${host.user}.systemd.user.services.tern-remote = {
+          hm.systemd.user.services.tern-remote = {
             Unit = {
               Description = "Tern remote sessions (this user)";
               Documentation = "https://stencil.so";

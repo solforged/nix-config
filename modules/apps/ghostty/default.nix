@@ -65,7 +65,7 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        home-manager.users.${host.user}.programs.ghostty = {
+        hm.programs.ghostty = {
           enable = true;
           # On macOS Ghostty installs via Homebrew cask; NixOS installs pkgs.ghostty.
           package = if host.isDarwin then null else pkgs.ghostty;

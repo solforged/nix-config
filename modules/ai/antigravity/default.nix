@@ -3,15 +3,12 @@
   host,
   inputs,
   lib,
-  pkgs,
+  mkMutableConfig,
   ...
 }:
 let
   aiCfg = config.my.ai;
   cfg = aiCfg.antigravity;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
-  mkMutableConfig = import ../../../lib/mkMutableConfig.nix { inherit hmLib lib pkgs; };
 in
 {
   options.my.ai.antigravity = {
@@ -26,7 +23,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user}.home = {
+    hm.home = {
       packages = lib.optional (cfg.package != null) cfg.package;
 
       # Compact at 500K tokens, capped by each model's context window.
@@ -46,7 +43,7 @@ in
 
       activation = {
         antigravitySettings = mkMutableConfig {
-          path = "${hmCfg.home.homeDirectory}/.gemini/antigravity-cli/settings.json";
+          path = "${config.hm.home.homeDirectory}/.gemini/antigravity-cli/settings.json";
           format = "json";
           defaultsFiles = [ ./defaults.json ];
           overridesFiles = [ ./settings.json ];
@@ -54,7 +51,7 @@ in
         };
 
         antigravityHooks = mkMutableConfig {
-          path = "${hmCfg.home.homeDirectory}/.gemini/config/hooks.json";
+          path = "${config.hm.home.homeDirectory}/.gemini/config/hooks.json";
           format = "json";
           overridesFiles = [ ./hooks.json ];
           overrides = lib.optionalAttrs aiCfg.memory.enable {
@@ -84,7 +81,7 @@ in
         };
 
         antigravityMcp = lib.mkIf (aiCfg.mcpServers != { }) (mkMutableConfig {
-          path = "${hmCfg.home.homeDirectory}/.gemini/config/mcp_config.json";
+          path = "${config.hm.home.homeDirectory}/.gemini/config/mcp_config.json";
           format = "json";
           overrides.mcpServers = aiCfg.mcpServers;
           mode = "600";

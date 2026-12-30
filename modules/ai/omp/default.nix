@@ -1,21 +1,19 @@
 {
   config,
+  hmLib,
   host,
   inputs,
   lib,
-  pkgs,
+  mkMutableConfig,
   ...
 }:
 let
   aiCfg = config.my.ai;
   cfg = aiCfg.omp;
   themeCfg = config.my.theme;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
-  mkMutableConfig = import ../../../lib/mkMutableConfig.nix { inherit hmLib lib pkgs; };
 
   agentDir = ".omp/agent";
-  configBase = "${hmCfg.home.homeDirectory}/${agentDir}/config";
+  configBase = "${config.hm.home.homeDirectory}/${agentDir}/config";
 
   # omp writes commit messages itself through its commit model role, and gets
   # /insights as a slash command in commands/insights.md.
@@ -88,7 +86,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user}.home = {
+    hm.home = {
       packages = lib.optional (cfg.package != null) cfg.package;
 
       file =
@@ -159,7 +157,7 @@ in
         );
 
         ompMcp = lib.mkIf (aiCfg.mcpServers != { }) (mkMutableConfig {
-          path = "${hmCfg.home.homeDirectory}/${agentDir}/mcp.json";
+          path = "${config.hm.home.homeDirectory}/${agentDir}/mcp.json";
           format = "json";
           overrides.mcpServers = aiCfg.mcpServers;
           mode = "600";

@@ -63,7 +63,7 @@ in
           }
         ];
 
-        home-manager.users.${host.user} = {
+        hm = {
           xdg.configFile."1Password/ssh/agent.toml" = lib.mkIf cfg.sshAgent {
             source = agentToml;
           };

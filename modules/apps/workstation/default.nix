@@ -50,7 +50,7 @@ in
         ];
       })
       (lib.optionalAttrs host.isNixos {
-        home-manager.users.${host.user}.home.packages = [
+        hm.home.packages = [
           pkgs.brave
         ]
         ++ lib.optionals cfg.personal [

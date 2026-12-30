@@ -9,7 +9,6 @@ let
   aiCfg = config.my.ai;
   cfg = aiCfg.insights;
   ompCfg = aiCfg.omp;
-  hmCfg = config.home-manager.users.${host.user};
 
   pad2 = n: if n < 10 then "0${toString n}" else toString n;
 
@@ -155,7 +154,7 @@ in
   config = lib.mkIf cfg.enable {
     my.ai.skills.insights = sharedSkillDir;
 
-    home-manager.users.${host.user} = lib.mkMerge [
+    hm = lib.mkMerge [
       {
         home = {
           packages = [ insightsBin ];
@@ -182,8 +181,8 @@ in
                 Minute = cfg.schedule.minute;
               }
             ];
-            StandardOutPath = "${hmCfg.xdg.stateHome}/ai-insights.log";
-            StandardErrorPath = "${hmCfg.xdg.stateHome}/ai-insights.log";
+            StandardOutPath = "${config.hm.xdg.stateHome}/ai-insights.log";
+            StandardErrorPath = "${config.hm.xdg.stateHome}/ai-insights.log";
           };
         };
       })

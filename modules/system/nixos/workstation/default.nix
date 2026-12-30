@@ -1,8 +1,8 @@
 # NixOS Wayland desktop: Hyprland (UWSM), Dux Shell, Dux Greeter, audio, and Bluetooth.
 {
   config,
+  hmLib,
   host,
-  inputs,
   lib,
   pkgs,
   ...
@@ -10,8 +10,6 @@
 let
   cfg = config.my.nixos.workstation;
   themeCfg = config.my.theme;
-  hmCfg = config.home-manager.users.${host.user};
-  hmLib = inputs.home-manager.lib.hm;
 in
 {
   imports = [
@@ -117,7 +115,7 @@ in
     boot.kernelModules = [ "i2c-dev" ];
     services.udev.packages = [ pkgs.ddcutil ];
 
-    home-manager.users.${host.user} = {
+    hm = {
       home = {
         packages = [
           pkgs.grim
@@ -156,7 +154,7 @@ in
         # and launching Hyprland, so HM session variables, Wayland toolkit hints,
         # and NVIDIA overrides reach dms.service and graphical apps alike.
         configFile."uwsm/env".text = ''
-          . "${hmCfg.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh"
+          . "${config.hm.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh"
           export QT_QPA_PLATFORM="wayland;xcb"
           export GDK_BACKEND="wayland,x11,*"
           export ELECTRON_OZONE_PLATFORM_HINT="auto"

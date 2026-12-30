@@ -3,7 +3,7 @@
   host,
   inputs,
   lib,
-  pkgs,
+  mkMutableConfig,
   ...
 }:
 let
@@ -11,8 +11,6 @@ let
   packages = inputs.llm-agents.packages.${host.system};
   desktop = packages.hermes-desktop.override { hermes-agent = cfg.package; };
   hermesHome = "${host.home}/.hermes";
-  hmLib = inputs.home-manager.lib.hm;
-  mkMutableConfig = import ../../../lib/mkMutableConfig.nix { inherit hmLib lib pkgs; };
 in
 {
   options.my.ai.hermes = {
@@ -38,7 +36,7 @@ in
           }
         ];
 
-        home-manager.users.${host.user}.home.packages = [ cfg.package ];
+        hm.home.packages = [ cfg.package ];
         # nix-darwin exposes the app bundle in /Applications/Nix Apps.
         environment.systemPackages = lib.optional cfg.desktop.enable desktop;
       }
@@ -97,18 +95,16 @@ in
             vault.onepassword.enabled = false;
           };
 
-          home-manager.users.${host.user}.home.activation.hermesOnePassword =
-            lib.mkIf config.my.onePassword.enable
-              (mkMutableConfig {
-                path = "${hermesHome}/config.yaml";
-                format = "yaml";
-                # Startup reads the raw profile config for secret sources. Leave
-                # enablement and references alone until a provider is enrolled.
-                overrides.secrets.onepassword = {
-                  binary_path = "${config.homebrew.prefix}/bin/op";
-                  cache_ttl_seconds = 0;
-                };
-              });
+          hm.home.activation.hermesOnePassword = lib.mkIf config.my.onePassword.enable (mkMutableConfig {
+            path = "${hermesHome}/config.yaml";
+            format = "yaml";
+            # Startup reads the raw profile config for secret sources. Leave
+            # enablement and references alone until a provider is enrolled.
+            overrides.secrets.onepassword = {
+              binary_path = "${config.homebrew.prefix}/bin/op";
+              cache_ttl_seconds = 0;
+            };
+          });
         }
       ))
     ]

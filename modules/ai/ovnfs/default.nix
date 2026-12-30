@@ -1,6 +1,5 @@
 {
   config,
-  host,
   lib,
   pkgs,
   ...
@@ -54,7 +53,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user}.home = {
+    hm.home = {
       packages = lib.optional (cfg.package != null) cfg.package;
 
       file = {

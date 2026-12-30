@@ -1,6 +1,5 @@
 {
   config,
-  host,
   lib,
   ...
 }:
@@ -22,7 +21,7 @@ in
 
       my.darwin.homebrew.casks = [ "tailscale-app" ];
 
-      home-manager.users.${host.user}.home.file.".local/bin/tailscale" = {
+      hm.home.file.".local/bin/tailscale" = {
         executable = true;
         text = ''
           #!/bin/sh

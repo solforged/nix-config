@@ -1,13 +1,11 @@
 {
   config,
-  host,
   lib,
   pkgs,
   ...
 }:
 let
   cfg = config.my.ai.vale;
-  hmCfg = config.home-manager.users.${host.user};
 in
 {
   options.my.ai.vale = {
@@ -15,10 +13,10 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home-manager.users.${host.user} = {
+    hm = {
       home = {
         packages = [ pkgs.vale ];
-        sessionVariables.VALE_STYLES_PATH = "${hmCfg.xdg.dataHome}/vale/styles";
+        sessionVariables.VALE_STYLES_PATH = "${config.hm.xdg.dataHome}/vale/styles";
       };
 
       xdg.dataFile."vale/styles/LLMTics" = {
