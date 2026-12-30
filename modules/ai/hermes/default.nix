@@ -38,6 +38,7 @@ in
   options.my.ai.hermes = {
     enable = lib.mkEnableOption "Hermes Agent CLI";
     desktop.enable = lib.mkEnableOption "Hermes Desktop";
+    nota.enable = lib.mkEnableOption "Nota as Hermes's only memory, replacing its built-in MEMORY.md and USER.md";
 
     extras = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -60,25 +61,55 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    hm.home.packages = [ cfg.package ];
+    assertions = [
+      {
+        assertion = cfg.nota.enable -> config.my.ai.memory.enable;
+        message = "my.ai.hermes.nota.enable requires my.ai.memory.enable = true.";
+      }
+    ];
 
     # nix-darwin exposes Hermes.app in /Applications/Nix Apps; NixOS installs
     # hermes-desktop, its desktop entry, and hicolor icons into the system profile.
     environment.systemPackages = lib.optional cfg.desktop.enable desktop;
 
-    hm.home.activation.hermesOnePassword = lib.mkIf config.my.onePassword.enable (mkMutableConfig {
-      path = "${hermesHome}/config.yaml";
-      format = "yaml";
-      # Startup reads the raw profile config for secret sources. Leave
-      # enablement and references alone until a provider is enrolled.
-      overrides = {
-        security.redact_secrets = true;
-        vault.onepassword.enabled = false;
-        secrets.onepassword = {
-          binary_path = opPath;
-          cache_ttl_seconds = 0;
-        };
+    hm.home = {
+      packages = [ cfg.package ];
+
+      # From the same input as the nota CLI, so the plugin and its commands match.
+      file.".hermes/plugins/nota" = lib.mkIf cfg.nota.enable {
+        source = "${inputs.nota}/hermes";
       };
-    });
+
+      activation.hermesConfig =
+        lib.mkIf (config.my.onePassword.enable || cfg.nota.enable)
+          (mkMutableConfig {
+            path = "${hermesHome}/config.yaml";
+            format = "yaml";
+            overrides =
+              # Startup reads the raw profile config for secret sources. Leave
+              # enablement and references alone until a provider is enrolled.
+              lib.optionalAttrs config.my.onePassword.enable {
+                security.redact_secrets = true;
+                vault.onepassword.enabled = false;
+                secrets.onepassword = {
+                  binary_path = opPath;
+                  cache_ttl_seconds = 0;
+                };
+              }
+              // lib.optionalAttrs cfg.nota.enable {
+                memory = {
+                  memory_enabled = false;
+                  user_profile_enabled = false;
+                  provider = "nota";
+                };
+              };
+            # Turning nota off gives Hermes its built-in memory back.
+            pruneKeys = lib.optionals (!cfg.nota.enable) [
+              "memory.memory_enabled"
+              "memory.user_profile_enabled"
+              "memory.provider"
+            ];
+          });
+    };
   };
 }

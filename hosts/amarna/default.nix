@@ -86,6 +86,7 @@ in
       hermes = {
         enable = true;
         desktop.enable = true;
+        nota.enable = true;
       };
       local = {
         parakeet.enable = true;

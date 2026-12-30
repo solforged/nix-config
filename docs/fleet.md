@@ -62,6 +62,14 @@ Both server and client packages default to trimmed extras (`mcp`, `exa`, `firecr
 
 In Hermes Desktop on `hyperion` and `amarna`, add `https://hermes.ostrich-rigel.ts.net` under **Settings -> Gateways -> Add Remote Gateway** and promote it to primary. Once a remote gateway is primary, Desktop connects directly without spawning a local daemon, while local CLI (`hermes`) and local Desktop sessions remain available on demand.
 
+### Nota as Hermes memory
+
+`my.ai.hermes.nota.enable` makes Nota the only memory of a local Hermes: it links the plugin into `~/.hermes/plugins/nota`, turns off the built-in `MEMORY.md` and `USER.md`, and requires `my.ai.memory.enable`. Only `amarna` enables it so far. Restart Hermes after switching, and run `hermes memory status` to check that `nota` is active.
+
+Hermes picks out facts about you when a chat goes quiet or ends. `nota fact` lists them, and `/tend` reviews them into `user.md`. Update Nota on every host before turning this on, because older builds print a warning for each fact they can't read. To choose the model that finds facts, set `auxiliary.nota_facts` in `~/.hermes/config.yaml`.
+
+Set the option to `false` and switch to give Hermes its built-in memory back. A plain `--rollback` leaves the memory settings in `config.yaml`, so Hermes would run without any memory until you switch again.
+
 ### Enroll a provider from 1Password
 
 No provider or service account is configured by the switch. Use a dedicated read-only service account with access only to a Hermes-only vault (never the `Agents` vault used by `fnox`). Store its token as `OP_SERVICE_ACCOUNT_TOKEN` in `/etc/nix-config/hermes-op.env` (mode `0600`) on `nineveh` and `~/.hermes/.op.env` (mode `0600`) on workstations. Keep those token files out of Git and the Nix configuration.
