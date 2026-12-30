@@ -78,8 +78,10 @@ let
       ip link set ${vm.tapInterface} up
       # Policy rules ahead of Tailscale's table 52 (pref 5270) keep VM WAN egress
       # and host/NAT return traffic off Mullvad exit nodes and tailscale0.
-      ip rule replace pref 5200 iif ${vm.tapInterface} lookup main
-      ip rule replace pref 5201 to ${vm.subnet} lookup main
+      ip rule del pref 5200 iif ${vm.tapInterface} lookup main 2>/dev/null || true
+      ip rule del pref 5201 to ${vm.subnet} lookup main 2>/dev/null || true
+      ip rule add pref 5200 iif ${vm.tapInterface} lookup main
+      ip rule add pref 5201 to ${vm.subnet} lookup main
     '';
   };
 
