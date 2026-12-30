@@ -17,7 +17,9 @@ let
   hermesHome = "/var/lib/hermes";
   hermesCache = "/var/cache/hermes";
   guestMac = "02:68:65:72:6d:01";
-  wikiDir = "${hermesHome}/wiki";
+  # Outside hermesHome: a symlink the agent leaves on a mount point there would
+  # stop the VM from booting.
+  wikiDir = "/var/lib/hermes-wiki";
   opBin = "${pkgs._1password-cli}/bin/op";
   runtimeDir = "/run/user/${toString vm.uid}";
 
@@ -84,6 +86,9 @@ let
           ''
             mkdir -p ${hermesHome}/plugins
             ln -sfn ${nota.plugin} ${hermesHome}/plugins/nota
+            # Nota's rules call the wiki ~/wiki. MEMORY_DIR is what it reads.
+            ln -sfnT ${wikiDir} ${hermesHome}/wiki \
+              || echo "Leaving the existing ${hermesHome}/wiki in place" >&2
           ''
         else
           "rm -f ${hermesHome}/plugins/nota"

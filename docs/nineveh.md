@@ -142,7 +142,7 @@ sudo hermes-vm status
 
 #### Gateway memory
 
-`my.ai.hermes.gateway.nota.enable` makes Nota the gateway's only memory. The host runs Obsidian Sync on `/tank/apps/state/hermes-wiki` and shares that folder into the VM as `~/wiki`. The Obsidian login stays on the host in `/var/lib/hermes-wiki-sync`. After the first switch, sign in once and check both ends:
+`my.ai.hermes.gateway.nota.enable` makes Nota the gateway's only memory. The host runs Obsidian Sync on `/tank/apps/state/hermes-wiki` and shares that folder into the VM at `/var/lib/hermes-wiki`, with `~/wiki` linked to it. The Obsidian login stays on the host in `/var/lib/hermes-wiki-sync`. After the first switch, sign in once and check both ends:
 
 ```sh
 sudo hermes-vm wiki-login memory-wiki
