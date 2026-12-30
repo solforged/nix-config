@@ -138,7 +138,78 @@ in
         sonarr.sonarr-main = {
           base_url = "http://127.0.0.1:8989";
           api_key._secret = "/etc/nix-config/sonarr-api-key";
-          quality_definition.type = "series";
+          quality_definition = {
+            type = "series";
+            # Same per-minute 2160p cap as Radarr (66 MB/min): ~1.5 GiB
+            # for a 22-min episode, ~4.0 GiB for 60 min, ~10.0 GiB for a
+            # 150-min special. Both WEB profiles only allow WEB 2160p, so
+            # this mostly trims oversized x264 2160p releases; the codec
+            # scores below are the main preference. min is lowered to the
+            # WEB 2160p guide value (25) so it stays below max.
+            qualities = [
+              {
+                name = "HDTV-2160p";
+                min = 25;
+                preferred = 66;
+                max = 66;
+              }
+              {
+                name = "WEBRip-2160p";
+                min = 25;
+                preferred = 66;
+                max = 66;
+              }
+              {
+                name = "WEBDL-2160p";
+                min = 25;
+                preferred = 66;
+                max = 66;
+              }
+              {
+                name = "Bluray-2160p";
+                min = 25;
+                preferred = 66;
+                max = 66;
+              }
+              {
+                name = "Bluray-2160p Remux";
+                min = 25;
+                preferred = 66;
+                max = 66;
+              }
+            ];
+          };
+          # Codec preference mirroring Radarr: AV1 first, then x265.
+          # TRaSH scores Sonarr AV1 at -10000 by default, so override.
+          # Scores are additive with tier bonuses (max ~1800), so AV1
+          # needs to clear tier + x265 (3700) to dominate; x265 at 1900
+          # clears the top tier on its own. WEB-1080p (Seerr default)
+          # uses the 1080p-only x265 (HD) format; WEB-2160p uses the
+          # all-resolution x265 format.
+          custom_formats = [
+            {
+              trash_ids = [ "15a05bc7c1a36e2b57fd628f8977e2fc" ]; # AV1
+              score = 4000;
+              assign_scores_to = [
+                { trash_id = "72dae194fc92bf828f32cde7744e51a1"; } # WEB-1080p
+                { trash_id = "d1498e7d189fbe6c7110ceaabb7473e6"; } # WEB-2160p
+              ];
+            }
+            {
+              trash_ids = [ "47435ece6b99a0b477caf360e79ba0bb" ]; # x265 (HD)
+              score = 1900;
+              assign_scores_to = [
+                { trash_id = "72dae194fc92bf828f32cde7744e51a1"; } # WEB-1080p
+              ];
+            }
+            {
+              trash_ids = [ "c9eafd50846d299b862ca9bb6ea91950" ]; # x265
+              score = 1900;
+              assign_scores_to = [
+                { trash_id = "d1498e7d189fbe6c7110ceaabb7473e6"; } # WEB-2160p
+              ];
+            }
+          ];
           quality_profiles = [
             {
               # TRaSH Guides: WEB-1080p
@@ -155,7 +226,78 @@ in
         radarr.radarr-main = {
           base_url = "http://127.0.0.1:7878";
           api_key._secret = "/etc/nix-config/radarr-api-key";
-          quality_definition.type = "movie";
+          quality_definition = {
+            type = "movie";
+            # Radarr sizes are MB per minute of runtime, not absolute GB.
+            # 66 MB/min ≈ 7.9 GiB for a 120-min film and 10.0 GiB for a
+            # 150-min film, so every 2160p quality stays under ~10 GiB.
+            # min is lowered to the WEB 2160p guide value (34.5) so it
+            # stays below max; preferred = max prefers the largest file
+            # still under the cap.
+            qualities = [
+              {
+                name = "HDTV-2160p";
+                min = 34.5;
+                preferred = 66;
+                max = 66;
+              }
+              {
+                name = "WEBDL-2160p";
+                min = 34.5;
+                preferred = 66;
+                max = 66;
+              }
+              {
+                name = "WEBRip-2160p";
+                min = 34.5;
+                preferred = 66;
+                max = 66;
+              }
+              {
+                name = "Bluray-2160p";
+                min = 34.5;
+                preferred = 66;
+                max = 66;
+              }
+              {
+                name = "Remux-2160p";
+                min = 34.5;
+                preferred = 66;
+                max = 66;
+              }
+            ];
+          };
+          # Codec preference, applied on top of the guide scores: AV1
+          # first, then x265. TRaSH scores both at -10000 by default, so
+          # these override that. Scores are additive with tier bonuses
+          # (max ~1800), so AV1 needs to clear tier + x265 (3700) to
+          # dominate; x265 at 1900 clears the top tier on its own.
+          # HD uses the 1080p-only x265 (HD) format; UHD uses the
+          # all-resolution x265 format (which excludes remuxes).
+          custom_formats = [
+            {
+              trash_ids = [ "cae4ca30163749b891686f95532519bd" ]; # AV1
+              score = 4000;
+              assign_scores_to = [
+                { trash_id = "d1d67249d3890e49bc12e275d989a7e9"; } # HD Bluray + WEB
+                { trash_id = "64fb5f9858489bdac2af690e27c8f42f"; } # UHD Bluray + WEB
+              ];
+            }
+            {
+              trash_ids = [ "dc98083864ea246d05a42df0d05f81cc" ]; # x265 (HD)
+              score = 1900;
+              assign_scores_to = [
+                { trash_id = "d1d67249d3890e49bc12e275d989a7e9"; } # HD Bluray + WEB
+              ];
+            }
+            {
+              trash_ids = [ "9170d55c319f4fe40da8711ba9d8050d" ]; # x265
+              score = 1900;
+              assign_scores_to = [
+                { trash_id = "64fb5f9858489bdac2af690e27c8f42f"; } # UHD Bluray + WEB
+              ];
+            }
+          ];
           quality_profiles = [
             {
               # TRaSH Guides: HD Bluray + WEB
