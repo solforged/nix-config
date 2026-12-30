@@ -6,7 +6,7 @@ Bare-metal NixOS hosts (`amarna`) install through `nix run .#provision` (`lib/pr
 
 `hosts/amarna/disko.nix` partitions the target NVMe drive into a 1 GiB FAT32 `ESP` (`/boot`, `umask=0077`) and a LUKS2 `cryptroot` volume formatted with Btrfs subvolumes `@` (`/`), `@home` (`/home`), `@nix` (`/nix`), and `@log` (`/var/log`) mounted with `compress=zstd,noatime`.
 
-`crypttabExtraOpts` sets `tpm2-measure-pcr=yes` and `tpm2-device=auto`. Unlocking `cryptroot` measures the volume key into PCR 15, so sealing the TPM2 unlock slot to `PCR 7` (Secure Boot state) and `PCR 15 = 0` prevents a swapped root volume from replaying the TPM policy.
+`crypttabExtraOpts` sets `tpm2-measure-pcr=yes` and `tpm2-device=auto`. Unlocking `cryptroot` measures the volume key into PCR 15, so sealing the TPM2 unlock slot to `PCR 7` (Secure Boot state) and `PCR 15 = 0` prevents a swapped root volume from replaying the TPM policy. `fido2-device=auto` is omitted because `tpm2-measure-pcr=yes` disables systemd's token plugins, and its fallback FIDO2 path aborts boot with `-ENXIO` instead of prompting for the passphrase when no FIDO2 token is enrolled.
 
 `modules/system/nixos/secure-boot.nix` replaces stock `systemd-boot` with Lanzaboote (`/var/lib/sbctl`), generates signing keys automatically on first boot, and enrolls them alongside Microsoft's keys (needed for NVIDIA GPU option ROMs). `modules/system/nixos/hardening.nix` also sets `security.protectKernelImage = true` so `kexec` cannot load an unsigned kernel past Secure Boot.
 

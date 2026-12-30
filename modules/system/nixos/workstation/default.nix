@@ -87,8 +87,12 @@ in
       blueman.enable = true;
       # Trash, removable media, and MTP support for Nautilus.
       gvfs.enable = true;
-      # Secret Service provider for desktop apps; auto-unlocked by greetd's login PAM stack.
-      gnome.gnome-keyring.enable = true;
+      gnome = {
+        # Secret Service provider for desktop apps; auto-unlocked by greetd's login PAM stack.
+        gnome-keyring.enable = true;
+        # The keyring turns this on by default; 1Password is the only SSH agent here.
+        gcr-ssh-agent.enable = false;
+      };
 
       # Let the desktop user toggle Tailscale and exit nodes without sudo.
       tailscale.extraSetFlags = lib.mkIf (config.my.tailscale.mode == "daemon") [

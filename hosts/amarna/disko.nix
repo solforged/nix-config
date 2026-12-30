@@ -37,7 +37,9 @@
                 # root filesystem. Measuring turns off systemd's token
                 # plugins, which would otherwise find the TPM token unasked,
                 # so name the TPM; without a token it falls back to the
-                # passphrase.
+                # passphrase. Leave fido2-device=auto out: in systemd's
+                # non-plugin path, missing FIDO2 tokens return -ENXIO as a
+                # fatal error instead of falling back to the passphrase.
                 crypttabExtraOpts = [
                   "tpm2-measure-pcr=yes"
                   "tpm2-device=auto"
