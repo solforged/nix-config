@@ -8,9 +8,9 @@ See [Reading and changing the fleet](./reading.md) (`fleet-doc reading`) for the
 
 | Host | Platform | Role | Profiles | Notable host settings |
 | --- | --- | --- | --- | --- |
-| `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
-| `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`shell = "solforge"`, `monitorScale = 1.25`), nineveh CIFS mount, `gaming`, `media`, `kdeconnect` |
-| `nineveh` | `x86_64-linux` | Headless NixOS NAS (Minisforum N5 Pro) | `base`, `headless` | `disko.nix`, ZFS data pool `tank`, Samba `data` share, `secureBoot`, `rasdaemon`, `tern`, `autoUpdate.enable = true`, default LTS kernel for ZFS |
+| `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `ai.hermes`, `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
+| `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`shell = "solforge"`, `monitorScale = 1.25`), nineveh CIFS mount, `ai.hermes`, `gaming`, `media`, `kdeconnect` |
+| `nineveh` | `x86_64-linux` | Headless NixOS NAS (Minisforum N5 Pro) | `base`, `headless` | `disko.nix`, ZFS data pool `tank`, Samba `data` share, `secureBoot`, `rasdaemon`, `tern`, `ai.hermes.gateway` (MicroVM), `autoUpdate.enable = true`, default LTS kernel for ZFS |
 | `aster` | `aarch64-darwin` | Secondary laptop (leaf) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `darwin.power.alwaysOn = "ac"`, `media`; `onePassword.allowFleetSsh = false` and `ssh.fleetAliases = false` |
 | `sigil` | `aarch64-darwin` | Headless Mac Studio (leaf) | `base`, `headless`, `personal`, `agents` | `tailnetSsh.autoPublish = true`, `autoUpdate.enable = true`, `ssh.fleetAliases = false` |
 | `vm-linux` | `aarch64-linux` | Local and CI test VM | `base` | `fonts.enable = false`, `tailscale.mode = "daemon"` |
@@ -52,17 +52,23 @@ Custom options live under `options.my.*`, keeping native configuration files col
 
 ## Hermes Agent
 
-Hermes Agent is currently disabled on all hosts. To enable it on a macOS workstation, set `my.ai.hermes.enable`, `my.ai.hermes.desktop.enable`, and `my.ai.hermes.gateway.enable` in `hosts/<host>/default.nix`. The latter two are optional when the CLI is enabled. After switching, open `/Applications/Nix Apps/Hermes.app` or run `hermes`. Both use the same pinned Hermes version and share `~/.hermes`.
+Hermes runs in a lean hybrid topology:
 
-The macOS gateway starts at login and can run scheduled jobs with Desktop closed, but not while the Mac is asleep or you are logged out. `hermes gateway status` shows its status. Do not run `hermes gateway install` on Hyperion; Nix owns the LaunchAgent. If an existing gateway is running before the first switch, quit Desktop and stop that gateway first with `hermes gateway stop`.
+- **`nineveh`** hosts the sole always-on gateway (`my.ai.hermes.gateway.enable = true`) inside an isolated NixOS `microvm.nix` (`cloud-hypervisor`) guest and publishes its Webapp and remote API over Tailscale Services at `https://hermes.ostrich-rigel.ts.net`. See [nineveh.md](./nineveh.md#hermes-gateway) for VM isolation, egress routing, and enrollment.
+- **`hyperion` and `amarna`** enable `my.ai.hermes.enable` and `my.ai.hermes.desktop.enable` without a local background gateway daemon. Launch Desktop from `/Applications/Nix Apps/Hermes.app` (macOS), `hermes-desktop` (NixOS, wrapped with `--password-store=gnome-libsecret`), or `CapsLock h`.
+- **`neos`** connects to `https://hermes.ostrich-rigel.ts.net` over Tailscale using the Hermes Android app or a mobile browser.
 
-The managed gateway keeps web access on loopback and disables the API server and inbound webhooks. It pins secret redaction and denies actions that require approval during unattended runs. These settings are not a sandbox. Model choice, interactive approvals, skills, and jobs remain editable. Disabling the gateway removes the login service and its managed policy; disabling any toggle leaves settings, credentials, and sessions in place.
+Both server and client packages default to trimmed extras (`mcp`, `exa`, `firecrawl`, `parallel-web`, `ddgs`). On workstations, `~/.hermes` is excluded from `temenos` and Claude Code via `modules/ai/sandbox/policy.nix`.
+
+In Hermes Desktop on `hyperion` and `amarna`, add `https://hermes.ostrich-rigel.ts.net` under **Settings -> Gateways -> Add Remote Gateway** and promote it to primary. Once a remote gateway is primary, Desktop connects directly without spawning a local daemon, while local CLI (`hermes`) and local Desktop sessions remain available on demand.
 
 ### Enroll a provider from 1Password
 
-No provider or service account is configured by the switch. Use a dedicated read-only service account with access only to the vault holding Hermes’s provider keys. Store its token as `OP_SERVICE_ACCOUNT_TOKEN` in `~/.hermes/.op.env` (mode `0600`). The token file is plaintext; keep it out of Git and the Nix configuration.
+No provider or service account is configured by the switch. Use a dedicated read-only service account with access only to a Hermes-only vault (never the `Agents` vault used by `fnox`). Store its token as `OP_SERVICE_ACCOUNT_TOKEN` in `/etc/nix-config/hermes-op.env` (mode `0600`) on `nineveh` and `~/.hermes/.op.env` (mode `0600`) on workstations. Keep those token files out of Git and the Nix configuration.
 
-In the following command, substitute the provider’s environment variable and the `op://` reference for its credential:
+Run `hermes auth add nous` separately on each host that uses Nous Portal (`nineveh`, `hyperion`, `amarna`, and `omp`). Nous Portal refresh tokens are single-use and rotate, so copying `auth.json` across hosts revokes the shared grant.
+
+On a workstation, substitute the provider’s environment variable and `op://` reference (on `nineveh`, prefix the same commands with `sudo hermes-vm`):
 
 ```sh
 hermes secrets onepassword set PROVIDER_API_KEY 'op://vault/item/field'
@@ -71,7 +77,7 @@ hermes secrets onepassword sync
 hermes model
 ```
 
-`sync` without `--apply` checks resolution without printing the keys. When the gateway is idle, restart it with `launchctl kickstart -k "gui/$(id -u)/ai.hermes.gateway"` so it picks up the new credentials. Hermes does not cache resolved keys on disk, and the managed config disables 1Password website autofill.
+`sync` without `--apply` checks resolution without printing the keys. Hermes does not cache resolved keys on disk (`cache_ttl_seconds = 0`), and the managed config keeps `security.redact_secrets = true` and `vault.onepassword.enabled = false`. On `amarna`, if NVIDIA 580+ triggers Electron’s SwiftShader fallback under Hyprland, set `HERMES_DESKTOP_NVIDIA_SWIFTSHADER=0` to force hardware GL.
 
 ## Local models in omp
 

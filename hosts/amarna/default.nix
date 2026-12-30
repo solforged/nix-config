@@ -83,6 +83,10 @@ in
 
   my = {
     ai = {
+      hermes = {
+        enable = true;
+        desktop.enable = true;
+      };
       local = {
         parakeet.enable = true;
         glimmer.enable = true;

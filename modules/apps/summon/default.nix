@@ -91,6 +91,20 @@ let
       };
     }
     {
+      enable = config.my.ai.hermes.enable && config.my.ai.hermes.desktop.enable;
+      name = "hermes";
+      key = "h";
+      label = "Hermes";
+      mac = "/Applications/Nix Apps/Hermes.app";
+      linux = {
+        classes = [
+          "hermes"
+          "Hermes"
+        ];
+        exec = [ "hermes-desktop" ];
+      };
+    }
+    {
       enable = config.my.gaming.enable;
       name = "steam";
       key = "s";

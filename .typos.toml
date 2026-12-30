@@ -11,6 +11,7 @@ extend-ignore-re = [
   '\b[0-9]{8}-[0-9]{6}-[0-9a-f]{7,}\b', # build.stencil.so build IDs
   '\bauto-optimise-store\b', # Nix setting
   '\. iif\b', # nftables fib expression
+  '\bpref [0-9]+ iif\b', # iproute2 ip rule selector
   '\[Nn\]otification', # Lua pattern
 ]
 

@@ -107,6 +107,7 @@ let
     "immich-server"
     "jellyfin"
     "lidarr"
+    "microvm@hermes"
     "navidrome"
     "nix-config-auto-update"
     "postgresql"

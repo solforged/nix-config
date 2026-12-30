@@ -114,10 +114,31 @@ On `amarna`, write `/etc/nix-config/nineveh-smb.cred` (`0600`, `username=sol` an
 | FileBrowser (`/tank/{data,media}`) | `https://files.ostrich-rigel.ts.net` | `127.0.0.1:8085` |
 | Syncthing (sync on `tailscale0:22000`) | `https://syncthing.ostrich-rigel.ts.net` | `127.0.0.1:8384` |
 | Attic Nix binary cache | `https://cache.ostrich-rigel.ts.net` | `127.0.0.1:8082` |
+| Hermes Agent (isolated MicroVM) | `https://hermes.ostrich-rigel.ts.net` | `10.200.91.2:9120` |
 
 Secret-dependent services stay dormant (`ConditionPathExists`) until their root-owned `0600` files exist under `/etc/nix-config/`:
 
 - `/etc/nix-config/atticd.env` — `ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64=...` (`openssl genrsa -traditional 4096 | base64 -w0`).
+- `/etc/nix-config/hermes-op.env` — `OP_SERVICE_ACCOUNT_TOKEN=...` for a dedicated read-only 1Password service account scoped to a Hermes-only vault.
+- `/etc/nix-config/hermes-session-token` (optional) — static `HERMES_DASHBOARD_SESSION_TOKEN` staged into the MicroVM when present.
+
+### Hermes gateway
+
+`my.ai.hermes.gateway` runs `hermes gateway run --external-supervisor` inside a dedicated NixOS `microvm.nix` (`cloud-hypervisor`) guest (4 vCPU, 8 GiB RAM with free page reporting). Only `/tank/apps/state/hermes` (ZFS `sanoid` snapshots), `/tank/apps/cache/hermes`, `/nix/store` (read-only), and a staged read-only secrets directory cross into the guest. Host `nftables` rules drop every new connection from `hermes-vm0` to `nineveh`, RFC 1918 LAN subnets, and the tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), keeping host loopback services (`ntfy-sh:2586`, NAS apps), `/var/lib/bulla`, and `/tank/*` out of reach. Policy routing sends VM internet egress directly out `nineveh`'s WAN gateway, bypassing Mullvad exit nodes so Nous Portal, LLM APIs, and web search avoid exit-IP challenges.
+
+Before connecting clients, add an `autoApprovers` entry and tailnet ACL grant allowing `hyperion`, `amarna`, and `neos` to reach `svc:hermes:443`. Then seed `/etc/nix-config/hermes-op.env` (`0600`), start the VM, and enroll Nous Portal OAuth and 1Password secrets inside the guest via `sudo hermes-vm`:
+
+```sh
+sudo systemctl start microvm@hermes
+sudo hermes-vm auth add nous
+sudo hermes-vm webapp register --public-url https://hermes.ostrich-rigel.ts.net
+sudo hermes-vm secrets onepassword set PROVIDER_API_KEY 'op://Hermes/item/field'
+sudo hermes-vm config set secrets.onepassword.enabled true
+sudo hermes-vm secrets onepassword sync
+sudo hermes-vm model
+sudo hermes-vm restart
+sudo hermes-vm status
+```
 
 Hardware and service failures (ZFS ZED, `smartd`, EDAC ECC checks, and critical unit `OnFailure=` hooks) publish locally to `http://127.0.0.1:2586/nineveh-alerts` on `nineveh`'s tailnet-only `ntfy-sh` server (subscribe to `nineveh-alerts` on `neos`).
 

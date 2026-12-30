@@ -19,6 +19,9 @@
 
   zramSwap.enable = lib.mkDefault true;
 
+  # Opt in per host (microvm.nix defaults host.enable to true when imported).
+  microvm.host.enable = lib.mkDefault false;
+
   nix = {
     settings = {
       experimental-features = [

@@ -26,6 +26,7 @@ else
     modules = [
       inputs.disko.nixosModules.disko
       inputs.lanzaboote.nixosModules.lanzaboote
+      inputs.microvm.nixosModules.host
       inputs.home-manager.nixosModules.home-manager
       ../modules
       ../profiles/identity.nix

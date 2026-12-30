@@ -13,6 +13,7 @@
     "~/.config/fnox"
     "~/.config/gh"
     "~/.config/git/guard"
+    "~/.hermes"
     "~/.local/state/bulla"
   ]
   ++ lib.optionals host.isDarwin [
