@@ -78,10 +78,16 @@ in
   };
 
   my = {
-    ai.local = {
-      parakeet.enable = true;
-      glimmer.enable = true;
-      glimmerGguf.enable = true;
+    ai = {
+      local = {
+        parakeet.enable = true;
+        glimmer.enable = true;
+        glimmerGguf.enable = true;
+      };
+      memory = {
+        render.enable = true;
+        compile.enable = true;
+      };
     };
     autoUpdate.enable = true;
     gaming.enable = true;

@@ -93,7 +93,7 @@ nota
 
 Start the continuous sync daemon once linked (`launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.obsidian-sync"` on macOS, or `systemctl --user start obsidian-sync` on NixOS). When opening `~/wiki` in Obsidian desktop, keep Obsidian's built-in Sync plugin disabled for that vault so it does not compete with `ob`. On Android, sync through the Obsidian app and point `MEMORY_DIR` in Termux at the vault under `~/storage/shared/`.
 
-The sync daemon enables **Sync all other types** (`unsupported` in `ob sync-status --path ~/wiki`) so Nota's append-only JSONL logs under `~/wiki/data/` and the [personal dictionary](fleet.md) under `~/wiki/vocabulary/` sync across hosts without merge conflicts. Existing attachment selections and folder exclusions stay in effect; you can exclude `data` in Obsidian's settings if you want to keep raw JSONL directories out of search and graph views.
+The sync daemon enables **Sync all other types** (`unsupported` in `ob sync-status --path ~/wiki`) so Nota's append-only JSONL logs and scrubbed session digests under `~/wiki/data/` and the [personal dictionary](fleet.md) under `~/wiki/vocabulary/` sync across hosts without merge conflicts. Each workstation extracts scrubbed local session digests periodically via `nota digest`. On `amarna`, single-writer `nota-render` and `nota-compile` timers render deterministic views and draft OKF v0.3 pages without sync conflicts. Use `/tend` interactively to review `status: draft` pages and promote verified entries to `status: stable`. Existing attachment selections and folder exclusions stay in effect; you can exclude `data` in Obsidian's settings if you want to keep raw JSONL directories out of search and graph views.
 
 ## Updates and rollback
 
