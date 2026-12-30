@@ -12,6 +12,10 @@ let
   # The builder's read-only store image is rebuilt from this closure at every start.
   builderClosure = linuxBuilder.package.nixosConfig.system.build.toplevel;
   builderDisk = "${linuxBuilder.workingDirectory}/${linuxBuilder.package.nixosConfig.networking.hostName}.qcow2";
+  # Someone sits at this Mac. An always-on headless Mac keeps its hand-set
+  # firewall and update settings: nobody is at its console to answer a firewall
+  # prompt or to unlock the disk after an update restarts it.
+  attended = config.my.darwin.power.alwaysOn != "all";
 in
 {
   # Determinate Nix manages the Nix daemon, /etc/nix/nix.conf, and nix.enable.
@@ -52,6 +56,18 @@ in
     inherit (host) stateVersion;
     configurationRevision = inputs.self.rev or inputs.self.dirtyRev or null;
 
+    defaults = {
+      SoftwareUpdate.AutomaticallyInstallMacOSUpdates = lib.mkIf attended true;
+      # Checks, downloads, and XProtect data need no restart; security
+      # responses can.
+      CustomSystemPreferences."/Library/Preferences/com.apple.SoftwareUpdate" = {
+        AutomaticCheckEnabled = true;
+        AutomaticDownload = true;
+        ConfigDataInstall = true;
+      }
+      // lib.optionalAttrs attended { CriticalUpdateInstall = true; };
+    };
+
     # The builder only sizes its disk when it creates one. The disk is a cache of builds, so
     # drop a smaller one; the builder restarts with its new configuration and creates another.
     activationScripts.preActivation.text = lib.mkIf linuxBuilder.enable (
@@ -67,6 +83,12 @@ in
         fi
       ''
     );
+  };
+
+  # Inbound connections reach only programs that macOS trusts or the user allowed.
+  networking.applicationFirewall = lib.mkIf attended {
+    enable = true;
+    enableStealthMode = true;
   };
 
   environment = {

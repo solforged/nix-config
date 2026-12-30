@@ -56,7 +56,8 @@ in
         default = null;
         description = ''
           Relay URL passed to `tern remote serve --relay`, or null to pass
-          `--relay none` so remote sessions stay strictly direct over Tailscale.
+          `--relay none --no-stun --no-portmap` so remote sessions stay
+          strictly direct over Tailscale and the router maps no public port.
         '';
       };
     };
@@ -156,14 +157,22 @@ in
             };
             Service = {
               Type = "exec";
-              ExecStart = lib.concatStringsSep " " [
-                (lib.getExe cfg.package)
-                "remote"
-                "serve"
-                "--user"
-                "--relay"
-                (if cfg.remote.relay == null then "none" else cfg.remote.relay)
-              ];
+              ExecStart = lib.concatStringsSep " " (
+                [
+                  (lib.getExe cfg.package)
+                  "remote"
+                  "serve"
+                  "--user"
+                  "--relay"
+                  (if cfg.remote.relay == null then "none" else cfg.remote.relay)
+                ]
+                # Without a relay the tailnet is the only way in: skip public
+                # address discovery and ask the router for no port mapping.
+                ++ lib.optionals (cfg.remote.relay == null) [
+                  "--no-stun"
+                  "--no-portmap"
+                ]
+              );
               Restart = "on-failure";
               RestartSec = 2;
               RestartPreventExitStatus = 2;

@@ -11,7 +11,7 @@ See [Reading and changing the fleet](./reading.md) (`fleet-doc reading`) for the
 | `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
 | `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`monitorScale = 1.25`), nineveh CIFS mount, `gaming`, `media`, `kdeconnect` |
 | `nineveh` | `x86_64-linux` | Headless NixOS NAS (Minisforum N5 Pro) | `base`, `headless` | `disko.nix`, ZFS data pool `tank`, Samba `data` share, `secureBoot`, `rasdaemon`, `tern`, `autoUpdate.enable = true`, default LTS kernel for ZFS |
-| `aster` | `aarch64-darwin` | Secondary laptop (leaf) | `base`, `workstation`, `personal`, `agents` | `media`; `onePassword.allowFleetSsh = false` and `ssh.fleetAliases = false` |
+| `aster` | `aarch64-darwin` | Secondary laptop (leaf) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `darwin.power.alwaysOn = "ac"`, `media`; `onePassword.allowFleetSsh = false` and `ssh.fleetAliases = false` |
 | `sigil` | `aarch64-darwin` | Headless Mac Studio (leaf) | `base`, `headless`, `personal`, `agents` | `tailnetSsh.autoPublish = true`, `autoUpdate.enable = true`, `ssh.fleetAliases = false` |
 | `vm-linux` | `aarch64-linux` | Local and CI test VM | `base` | `fonts.enable = false`, `tailscale.mode = "daemon"` |
 
@@ -26,7 +26,7 @@ Each profile sets defaults with `lib.mkDefault` so any host can override individ
 | `profiles/identity.nix` | Imported automatically by `lib/mkSystem.nix`; holds user metadata, Git signing keys, `neos` keys, `Fleet SSH`, and YubiKey registrations |
 | `profiles/base.nix` | Core shell and tooling (`cli`, `fnox`, `fonts`, `git`, `neovim`, `nh`, `ssh`, `sudo`, `tailnetSsh`, `zsh`) |
 | `profiles/workstation.nix` | Interactive desktop stack (`ghostty`, `tern`, `onePassword` desktop and SSH agent, `periplus`, `tailscale`, `workstationApps`, `yubikey`, plus `darwin.{desktop,dock,homebrew}` on macOS) |
-| `profiles/headless.nix` | Always-on server defaults (`onePassword` CLI only, `tailscale.mode = "daemon"`, macOS headless power settings) |
+| `profiles/headless.nix` | Always-on server defaults (`onePassword` CLI only, `tailscale.mode = "daemon"`, macOS always-on power settings) |
 | `profiles/agents.nix` | Coding agent stack (`my.ai.enable`: `omp`, `agy`, `claude-code`, `ovnfs`, `nota`, shared `AGENTS.md`, skills, hooks, Vale post-edit lint, `fnox` MCP) |
 | `profiles/personal.nix` | Personal apps (`workstationApps.personal`) and signed-push enforcement (`git.requireSignedPush`) |
 
@@ -157,7 +157,7 @@ Project toolchains stay out of global host packages. New repositories initialize
 
 ## Routine maintenance
 
-Update inputs and verify every host before switching:
+A weekly workflow proposes input updates; see [signing](./signing.md). To update by hand, verify every host before switching:
 
 ```sh
 nix flake update
@@ -165,4 +165,4 @@ direnv exec . lint
 nix flake check
 ```
 
-Apply verified changes locally with `nh darwin switch` on macOS or `nh os switch` on NixOS. Push signed commits to `main` (`git sign && git push`) so `sigil` pulls and applies the same revision automatically.
+Apply verified changes locally with `nh darwin switch` on macOS or `nh os switch` on NixOS. Push signed commits to `main` (`git sign && git push`) so the hosts with `autoUpdate.enable` apply the same revision.

@@ -3,7 +3,7 @@
     ./base.nix
     ./desktop.nix
     ./dock.nix
-    ./headless.nix
+    ./power.nix
     ./homebrew.nix
     ./wallpaper.nix
   ];

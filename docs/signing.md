@@ -26,7 +26,7 @@ Only controllers enable `my.ssh.fleetAliases = true` and `my.onePassword.allowFl
 
 ### Plane 2: Tern remote (UDP 8376)
 
-The Android phone (`neos`, Google Pixel 11 Pro) never receives TCP 22 OpenSSH access. Interactive sessions from `neos` use Tern remote over Tailscale (`UDP 8376`), which reads writable `0600 ~/.ssh/authorized_keys`. Home Manager activation rewrites a marked `nix-config` block in `~/.ssh/authorized_keys` with every public key in `my.identity.phoneTernKeys` and `my.identity.fleetSshKeys`, leaving entries added by `tern remote pair` outside the block untouched. This lets both `neos` and controller workstations connect over Tern remote, and removing a key from `my.identity` revokes it on the next switch. On NixOS (`amarna`, `nineveh`), `my.tern.remote` runs `tern-remote.service` as a lingering user service with `--relay none` and restricts UDP 8376 to `tailscale0`.
+The Android phone (`neos`, Google Pixel 11 Pro) never receives TCP 22 OpenSSH access. Interactive sessions from `neos` use Tern remote over Tailscale (`UDP 8376`), which reads writable `0600 ~/.ssh/authorized_keys`. Home Manager activation rewrites a marked `nix-config` block in `~/.ssh/authorized_keys` with every public key in `my.identity.phoneTernKeys` and `my.identity.fleetSshKeys`, leaving entries added by `tern remote pair` outside the block untouched. This lets both `neos` and controller workstations connect over Tern remote, and removing a key from `my.identity` revokes it on the next switch. On NixOS (`amarna`, `nineveh`), `my.tern.remote` runs `tern-remote.service` as a lingering user service with `--relay none`, `--no-stun`, and `--no-portmap`, so it asks the router for no public port, and restricts UDP 8376 to `tailscale0`.
 
 ## Git signing and phone approval
 
@@ -54,13 +54,15 @@ Agents on headless or remote hosts push unsigned work to a feature branch withou
 
 The script checks for a clean working tree, fetches both branches, and verifies strict fast-forward ancestry and linear history. After showing `git log --stat` and confirming, it re-signs the new commits with the phone's dedicated ed25519 key (listed in `my.identity.phoneSigningKeys` and on GitHub), verifies `%G? == G`, and pushes `main`.
 
+Input updates arrive the same way. Every Monday `.github/workflows/update-flake-lock.yml` runs `nix flake update` and the flake checks, pushes the result to `update/flake-lock`, and opens a pull request. Its commits are unsigned, so `main` only moves when you run `./scripts/approve-push update/flake-lock`.
+
 ### GitHub Rulesets and `sigil` signed pull
 
 Configure a GitHub Ruleset on `solforged/nix-config` (`main`) that requires signed commits and linear history and blocks force pushes and deletion. Leave required status checks off: signing gives a commit a new ID, so CI has never run on the commit you push.
 
-On `sigil` and `nineveh`, `modules/services/auto-update/` runs `nix-config-auto-update` as a root LaunchDaemon (macOS) or systemd timer (NixOS) every 30 minutes. It fetches `origin/main`, enforces strict fast-forward progression from the last applied revision, verifies `%G? == G` against the Nix-store-pinned `allowed_signers` file (failing closed when empty), and applies `darwin-rebuild switch` or `nixos-rebuild switch`.
+On `sigil`, `aster`, and `nineveh`, `modules/services/auto-update/` runs `nix-config-auto-update` as a root LaunchDaemon (macOS) or systemd timer (NixOS) every 30 minutes. It fetches `origin/main`, enforces strict fast-forward progression from the last applied revision, verifies `%G? == G` against the Nix-store-pinned `allowed_signers` file (failing closed when empty), and applies `darwin-rebuild switch` or `nixos-rebuild switch`.
 
-A refused or failed update is only recorded in `/var/log/nix-config-auto-update.log` on `sigil` and in the journal of `nix-config-auto-update.service` on `nineveh`, and the updater tries again every 30 minutes. If `main` was rewritten after a host applied it, every run refuses until you remove the recorded revision under `/var/db/nix-config-auto-update` or `/var/lib/nix-config-auto-update`. `tldr fleet-update` has the commands to compare `sigil` with `main` and to recover.
+A refused or failed update is only recorded in `/var/log/nix-config-auto-update.log` on the Macs and in the journal of `nix-config-auto-update.service` on `nineveh`, and the updater tries again every 30 minutes. If `main` was rewritten after a host applied it, every run refuses until you remove the recorded revision under `/var/db/nix-config-auto-update` or `/var/lib/nix-config-auto-update`. `tldr fleet-update` has the commands to compare `sigil` with `main` and to recover.
 
 ## 1Password `Agents` vault and `fnox`
 

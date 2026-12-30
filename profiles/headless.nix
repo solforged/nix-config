@@ -15,7 +15,7 @@
   }
   // lib.optionalAttrs host.isDarwin {
     darwin = {
-      headless.enable = lib.mkDefault true;
+      power.alwaysOn = lib.mkDefault "all";
       homebrew.enable = lib.mkDefault true;
     };
   };

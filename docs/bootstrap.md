@@ -33,7 +33,9 @@ Before cutting an existing Mac (`aster`, `hyperion`, or `sigil`) over from legac
 3. Remove `~/.gitconfig` if it exists, because Git reads `~/.gitconfig` ahead of Home Manager's `~/.config/git/config`.
 4. Preview the build with `./bootstrap --dry-run --host <host>`, then run `./bootstrap --host <host>`.
 
-`my.darwin.homebrew.onActivationCleanup` defaults to `"none"`, so first activation never deletes existing Homebrew packages. After verifying the new Nix environment, uninstall any shadowed Homebrew formulae (`btop`, `navi`, `fzf`) or retired casks so Nix binaries win on `PATH`.
+`my.darwin.homebrew.onActivationCleanup` defaults to `"none"`, so first activation never deletes existing Homebrew packages. After verifying the new Nix environment, uninstall any shadowed Homebrew formulae (`btop`, `navi`, `fzf`) or retired casks so Nix binaries win on `PATH`. Every later switch upgrades the casks that Homebrew lists as outdated.
+
+Each switch also sets the macOS update preferences: automatic checks, downloads, and XProtect data on every Mac. A Mac with someone at it (`my.darwin.power.alwaysOn` other than `"all"`) also gets the application firewall with stealth mode and automatic installation of macOS updates and security responses. `sigil` keeps what was set by hand, because nobody is at its console to answer a firewall prompt or to unlock the disk after a restart.
 
 ### Headless cutover on `sigil`
 

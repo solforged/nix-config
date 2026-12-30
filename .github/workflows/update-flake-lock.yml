@@ -1,0 +1,57 @@
+name: Update flake.lock
+
+on:
+  schedule:
+    # Mondays at 13:17 UTC, before the Pacific working day.
+    - cron: "17 13 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: update-flake-lock
+  cancel-in-progress: false
+
+# Opening the pull request needs the repository setting "Allow GitHub Actions
+# to create and approve pull requests" (Settings, Actions, General). The
+# commits are unsigned, so main only moves when scripts/approve-push signs them.
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    name: Update inputs and open a pull request
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # Only the last step may push; it signs in through gh.
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@v3.25.0
+        with:
+          extra-conf: |
+            extra-substituters = https://cache.numtide.com
+            extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+      - name: Update flake inputs
+        run: nix flake update
+      - name: Run flake checks
+        run: nix flake check --show-trace
+      - name: Push the branch and open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet flake.lock; then
+            echo "flake.lock is already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --force-create update/flake-lock
+          git commit --message "Update flake.lock" flake.lock
+          gh auth setup-git
+          git push --force origin update/flake-lock
+          open="$(gh pr list --head update/flake-lock --state open --json number --jq 'length')"
+          if [ "$open" -eq 0 ]; then
+            gh pr create --base main --head update/flake-lock \
+              --title "Update flake.lock" \
+              --body "Weekly input update. The flake checks passed in this workflow run. Approve with \`scripts/approve-push update/flake-lock\`."
+          fi

@@ -50,8 +50,10 @@ in
       casks = cfg.casks ++ lib.optionals config.my.darwin.desktop.enable [ "music-decoy" ];
       onActivation = {
         cleanup = cfg.onActivationCleanup;
-        autoUpdate = false;
-        upgrade = false;
+        # Casks without their own updater get patches only here, so a switch
+        # upgrades whatever Homebrew has outdated.
+        autoUpdate = true;
+        upgrade = true;
       };
     };
   };
