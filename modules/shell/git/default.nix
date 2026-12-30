@@ -171,6 +171,9 @@ in
             ".direnv/"
             "result"
             "result-*"
+            "**/.claude/.cc-writes/"
+            "**/.claude/worktrees/"
+            "**/.claude/settings.local.json"
           ];
         };
 

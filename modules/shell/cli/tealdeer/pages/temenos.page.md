@@ -14,14 +14,30 @@
 
 `omp --no-memory --net=llm-only`
 
+- Let a session see another project from the start, to read it or also change it:
+
+`omp --add ~/src/{{project}}:{{ro|rw}}`
+
+- Run an eval on a copy of this project, without your instructions, skills, dotfiles or earlier transcripts:
+
+`omp --blind --cow -p "{{prompt}}"`
+
+- Work on macOS itself, for Xcode and other Mac-only builds:
+
+`omp --darwin`
+
 - Change the network policy for one running session:
 
 `temenos net {{llm-only|off|open}} {{session-id}}`
+
+- Let one running session push and open pull requests, or take that back:
+
+`temenos github {{rw|ro|off}} {{session-id}}`
 
 - Bring a file into the active session:
 
 `temenos in {{path}}`
 
-- Build the guest image for the installed configuration:
+- Build the guest image and programs for the installed configuration:
 
 `temenos prepare`

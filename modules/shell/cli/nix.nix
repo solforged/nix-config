@@ -40,12 +40,18 @@ let
   };
 in
 {
+  options.my.cli.fleetDocs = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = "Whether to install this fleet's own options and guides for offline search.";
+  };
+
   config.hm = lib.mkIf config.my.cli.enable {
     home.packages = [
       pkgs.nix-inspect
-      reader
       search
-    ];
+    ]
+    ++ lib.optional config.my.cli.fleetDocs reader;
 
     programs.nix-search-tv = {
       enable = true;
@@ -59,7 +65,7 @@ in
         ];
         # File indexes join the search automatically. Store paths let the
         # indexer notice a new manual without waiting for a network refresh.
-        experimental.options_file = {
+        experimental.options_file = lib.mkIf config.my.cli.fleetDocs {
           fleet-darwin = "${docs}/darwin.json";
           fleet-nixos = "${docs}/nixos.json";
         };

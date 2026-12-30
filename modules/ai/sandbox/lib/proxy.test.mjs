@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { createTemenosDaemon } from "./proxy.mjs";
 
 // Connects, writes each chunk (with a pause between them), and resolves on close.
@@ -98,10 +100,13 @@ async function withDaemon(run) {
     runDir: dir,
     gatewayPort: upstream.address().port,
     gatewayToken: "host-token",
+    githubToken: async (access) => ({ ro: "read-token", rw: "write-token" })[access] ?? null,
+    secureUpstream: { connect: () => net.connect(upstream.address().port, "127.0.0.1"), ready: "connect" },
     localLlmTargets: { "muse-inference": { host: "127.0.0.1", port: upstream.address().port } },
-    resolveHost: async (host) => [
-      { address: host === "tailnet.example" ? "100.64.0.9" : "127.0.0.1", family: 4 },
-    ],
+    resolveHost: async (host) => {
+      const known = { "tailnet.example": "100.64.0.9", "github.com": "192.0.2.1", "api.github.com": "192.0.2.1", "downloads.example": "192.0.2.1" };
+      return [{ address: known[host] ?? "127.0.0.1", family: 4 }];
+    },
   });
   try {
     await run({ daemon, seen });
@@ -217,6 +222,28 @@ test("the Nix identity needs this boot's token and never reaches the gateway", (
     assert.match(await exchange(daemon.paths.proxy, NIX, connectTo("api.github.com")), /403 Blocked by temenos/);
     // Allowed by policy, then stopped only because this test resolves it to loopback.
     assert.match(await exchange(daemon.paths.proxy, NIX, connectTo("cache.nixos.org")), /private or tailnet/);
+  }));
+
+// macOS cannot nest sandboxes, so this is skipped inside a sandboxed build.
+const withoutNetwork = (command, env) =>
+  spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)(deny network-outbound)", ...command], {
+    encoding: "utf8",
+    timeout: 10_000,
+    env: { ...process.env, ...env },
+  });
+const canSandbox = withoutNetwork(["/usr/bin/true"]).status === 0;
+
+test("a daemon started in a sandbox without network leaves the running one its sockets", { skip: !canSandbox }, () =>
+  withDaemon(async ({ daemon }) => {
+    const { status, stderr } = withoutNetwork(
+      [process.execPath, fileURLToPath(new URL("proxy.mjs", import.meta.url))],
+      { TEMENOS_RUN_DIR: dirname(daemon.paths.hostCtl) },
+    );
+    assert.equal(status, 1);
+    assert.match(stderr, /cannot run inside a sandbox/);
+    const host = await openLines(daemon.paths.hostCtl);
+    assert.equal((await host.call({ op: "ping" })).pid, process.pid);
+    await host.close();
   }));
 
 test("a session ends with the wrapper's connection", () =>
@@ -360,4 +387,76 @@ test("net=off still reaches the on-device model, on its own KV session and allow
     assert.match(await ask("GET", "muse-inference/v1/admin"), /^HTTP\/1\.1 403 /);
     assert.match(await ask("GET", "muse-inference/v1/../v1/models"), /^HTTP\/1\.1 403 /);
     assert.match(await ask("GET", "llama-glimmer/v1/models"), /^HTTP\/1\.1 404 /);
+  }));
+
+test("GitHub gets the host's token for the session's access, and other hosts get none", () =>
+  withDaemon(async ({ daemon, seen }) => {
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    await wrapper.call({ ...ATTACH, net: "allow:github.com,api.github.com,downloads.example", github: "ro" });
+    const basic = (token) => `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
+    const ask = async (request, host) => {
+      seen.length = 0;
+      const reply = await exchange(
+        daemon.paths.proxy,
+        `${SESSION}GET ${request} HTTP/1.1\r\nHost: ${host}\r\nAuthorization: token guest\r\n\r\n`,
+      );
+      return seen[0] ? { url: seen[0].url, auth: seen[0].auth } : reply;
+    };
+    const git = () => ask("http://github.com/me/app.git/info/refs?service=git-upload-pack", "github.com");
+
+    // As git sends it, and as gh does.
+    assert.deepEqual(await git(), { url: "/me/app.git/info/refs?service=git-upload-pack", auth: basic("read-token") });
+    assert.deepEqual(await ask("/user", "api.github.com"), { url: "/user", auth: "Bearer read-token" });
+    // gh follows download links to hosts that are not GitHub's.
+    assert.deepEqual(await ask("/file", "downloads.example"), { url: "/file", auth: "token guest" });
+    assert.match(await ask("/user", "uploads.github.com"), /403 Blocked by temenos/);
+    assert.match(await ask("/user", "tailnet.example"), /403 Blocked by temenos/);
+
+    const host = await openLines(daemon.paths.hostCtl);
+    assert.equal((await host.call({ op: "set-github", id: "sess1", github: "rw" })).ok, true);
+    assert.deepEqual(await wrapper.next(), { event: "github", github: "rw" });
+    assert.equal((await git()).auth, basic("write-token"));
+    await host.call({ op: "set-github", github: "off" });
+    assert.equal((await git()).auth, undefined);
+    await Promise.all([host.close(), wrapper.close()]);
+  }));
+
+test("a restricted VM leaves the Nix downloads of other VMs alone", () =>
+  withDaemon(async ({ daemon }) => {
+    const [warm, blind] = await Promise.all([openLines(daemon.paths.hostCtl), openLines(daemon.paths.hostCtl)]);
+    await warm.call({ ...ATTACH, net: "open" });
+    await blind.call({ ...ATTACH, id: "sess2", token: "tok2", nixToken: "blind-vm", net: "llm-only" });
+    const ask = (token) => exchange(daemon.paths.proxy, `SESSION nix-daemon ${token}\n`, connectTo("api.example"));
+    assert.match(await ask("blind-vm"), /403 Blocked by temenos/);
+    assert.match(await ask("nix-secret"), /403 Blocked private/); // past the policy, to the test's address
+    await Promise.all([warm.close(), blind.close()]);
+  }));
+
+test("a session on macOS is told to start again rather than that its network closed", () =>
+  withDaemon(async ({ daemon }) => {
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    await wrapper.call({ ...ATTACH, native: true, net: "open" });
+    const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+    assert.equal((await guest.call({ op: "set-net", net: "off" })).requiresHostConfirm, true);
+    const host = await openLines(daemon.paths.hostCtl);
+    assert.equal((await host.call({ op: "set-net", net: "off", id: "sess1" })).ok, false);
+    assert.equal((await host.call({ op: "set-net", net: "off" })).unchanged, 1);
+    assert.equal((await guest.call({ op: "status" })).net, "open");
+    await Promise.all([guest.close(), host.close(), wrapper.close()]);
+  }));
+
+test("a session can give up GitHub access but not take more", () =>
+  withDaemon(async ({ daemon }) => {
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    await wrapper.call({ ...ATTACH, net: "open", github: "ro" });
+    const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+    assert.deepEqual(await guest.call({ op: "set-github", github: "rw" }), {
+      ok: false,
+      requiresHostConfirm: true,
+      github: "ro",
+    });
+    assert.equal((await guest.call({ op: "set-github", github: "off" })).ok, true);
+    assert.equal((await guest.call({ op: "set-github", github: "ro" })).ok, false);
+    assert.equal((await guest.call({ op: "status" })).github, "off");
+    await Promise.all([guest.close(), wrapper.close()]);
   }));

@@ -6,8 +6,10 @@
 //   Ctrl+Alt+N : Cycle network policy (open -> llm-only -> off -> open;
 //                downgrades apply live with zero restart, upgrades ask host)
 //
-// `/add-dir` on a project the session can only read reloads it with that project writable,
-// once the user agrees on the host.
+// `/temenos github rw` lets the session write to GitHub, once the user agrees on the host.
+//
+// `/add-dir` on a project the session cannot change yet reloads it with that project to read
+// or to write, whichever the user picks on the host.
 //
 // The session's web servers open in the host's browser at the same port. When a port is
 // taken there, this tells the agent and the user which one replaces it.
@@ -134,14 +136,15 @@ function lockedProject(typed: string, cwd: string): string | undefined {
 
 // The session's badge in the status bar: just `⬡` by default, with any restrictions
 // beside it (`⬡ ⊘mem · llm`, `⬢ iso · ⊘net`, etc.).
-function formatPrecinctBadge(scope: string, memory: string, netPolicy: string): string {
+function formatPrecinctBadge(scope: string, memory: string, netPolicy: string, github: string): string {
   const icon = scope === "isolated" ? "⬢" : "⬡";
   const tags: string[] = [];
 
   if (scope === "isolated") {
     tags.push("iso");
   } else {
-    if (scope === "cwd") tags.push("repo");
+    if (process.platform === "darwin") tags.push("mac");
+    if (scope === "src") tags.push("~/src");
     if (memory === "off") tags.push("⊘mem");
     else if (memory === "ro") tags.push("mem:ro");
   }
@@ -155,6 +158,8 @@ function formatPrecinctBadge(scope: string, memory: string, netPolicy: string): 
     tags.push(`+${count}`);
   }
 
+  if (github === "rw") tags.push("gh:rw");
+
   return tags.length > 0 ? `${icon} ${tags.join(" · ")}` : icon;
 }
 
@@ -167,7 +172,8 @@ export default function temenosExtension(pi: ExtensionAPI): void {
 
   let currentMem = process.env.TEMENOS_MEMORY || "rw";
   let currentNet = process.env.TEMENOS_NET || "open";
-  const currentScope = process.env.TEMENOS_SCOPE || "src";
+  let currentGithub = process.env.TEMENOS_GITHUB || "off";
+  const currentScope = process.env.TEMENOS_SCOPE || "cwd";
 
   const announced = new Set<string>();
 
@@ -194,7 +200,7 @@ export default function temenosExtension(pi: ExtensionAPI): void {
 
   function updateBadge(ctx: ExtensionContext) {
     const ui = ctx.ui as { setStatus?: (key: string, text: string | undefined) => void };
-    ui?.setStatus?.("temenos", formatPrecinctBadge(currentScope, currentMem, currentNet));
+    ui?.setStatus?.("temenos", formatPrecinctBadge(currentScope, currentMem, currentNet, currentGithub));
   }
 
   async function refreshStatus(ctx: ExtensionContext) {
@@ -203,6 +209,7 @@ export default function temenosExtension(pi: ExtensionAPI): void {
       if (res.ok) {
         if (typeof res.memory === "string") currentMem = res.memory;
         if (typeof res.net === "string") currentNet = res.net;
+        if (typeof res.github === "string") currentGithub = res.github;
       }
     } catch {
       // Fall back to startup env state if control socket is transiently unavailable.
@@ -229,11 +236,28 @@ export default function temenosExtension(pi: ExtensionAPI): void {
         return;
       }
       if (res.requiresHostConfirm) {
-        ctx.ui.notify(`temenos: confirming net -> ${target} on host...`, "info");
+        ctx.ui.notify(`temenos: net -> ${target} goes through the host...`, "info");
         triggerHostReload(reloadFile, { action: "net", value: target }, ctx);
         return;
       }
       ctx.ui.notify(`temenos: ${res.error || "failed to change net policy"}`, "error");
+    } catch (err) {
+      ctx.ui.notify(`temenos: control socket error (${err instanceof Error ? err.message : err})`, "error");
+    }
+  }
+
+  async function applyGithub(target: string, ctx: ExtensionContext) {
+    try {
+      const res = await rpcCtrl(ctlSock, { op: "set-github", github: target });
+      if (res.requiresHostConfirm) {
+        triggerHostReload(reloadFile, { action: "github", value: target }, ctx);
+      } else if (res.ok) {
+        currentGithub = target;
+        updateBadge(ctx);
+        ctx.ui.notify(`temenos: github -> ${target} (live)`, "info");
+      } else {
+        ctx.ui.notify(`temenos: ${res.error || "failed to change GitHub access"}`, "error");
+      }
     } catch (err) {
       ctx.ui.notify(`temenos: control socket error (${err instanceof Error ? err.message : err})`, "error");
     }
@@ -262,8 +286,7 @@ export default function temenosExtension(pi: ExtensionAPI): void {
     await reportChat(ctx);
   });
 
-  // omp alone would add the folder for reading only: what a session can change is settled
-  // when it starts.
+  // omp alone could not reach the folder: what a session sees is settled when it starts.
   pi.on("input", (event, ctx) => {
     const dir = currentScope === "isolated" ? undefined : lockedProject(event.text, ctx.cwd);
     if (!dir) return undefined;
@@ -300,14 +323,14 @@ export default function temenosExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("temenos", {
-    description: "Show or change what this session can access (status | usage | mem <rw|ro|off> | net <policy>)",
+    description: "Show or change what this session can access (status | usage | mem <rw|ro|off> | net <policy> | github <ro|rw|off>)",
     handler: async (args, ctx) => {
       const parts = args.trim().split(/\s+/).filter(Boolean);
       const sub = parts[0] || "status";
       if (sub === "status") {
         await refreshStatus(ctx);
         ctx.ui.notify(
-          `temenos ${sessionId}: scope=${currentScope} mem=${currentMem} net=${currentNet}`,
+          `temenos ${sessionId}: scope=${currentScope} mem=${currentMem} net=${currentNet} github=${currentGithub}`,
           "info",
         );
         return;
@@ -334,7 +357,14 @@ export default function temenosExtension(pi: ExtensionAPI): void {
         await applyNet(next, ctx);
         return;
       }
-      ctx.ui.notify("usage: /temenos [status | usage | mem <rw|ro|off> | net <policy>]", "warning");
+      if (sub === "github" && parts[1]) {
+        await applyGithub(parts[1], ctx);
+        return;
+      }
+      ctx.ui.notify(
+        "usage: /temenos [status | usage | mem <rw|ro|off> | net <policy> | github <ro|rw|off>]",
+        "warning",
+      );
     },
   });
 }

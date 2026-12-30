@@ -101,11 +101,10 @@
       packages = lib.mapAttrs (
         system: s:
         let
-          isDarwin = system == "aarch64-darwin";
-          guestSystem = if isDarwin then "aarch64-linux" else system;
-          temenosGuest = import ./modules/ai/sandbox/guest.nix {
-            inherit inputs lib guestSystem;
-            hostIsDarwin = isDarwin;
+          # The sandbox differs only by the platform, user, and home directory of its host.
+          sandboxArgs = {
+            inherit inputs lib;
+            host = lib.findFirst (host: host.system == system) null (lib.attrValues hosts);
           };
         in
         {
@@ -115,7 +114,8 @@
             inherit self;
             pkgs = nixpkgs.legacyPackages.${system};
           };
-          temenos-guest = temenosGuest.bundle;
+          temenos-guest = (import ./modules/ai/sandbox/guest.nix sandboxArgs).bundle;
+          temenos-home = import ./modules/ai/sandbox/home.nix sandboxArgs;
         }
         // lib.optionalAttrs (system == "x86_64-linux") {
           installer-iso = import ./lib/installer-iso.nix {

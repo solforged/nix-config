@@ -2,7 +2,7 @@
 # on macOS, cloud-hypervisor on Linux). Every session shares one warm VM and gets
 # its own namespace, network policy, and memory setting. The host's omp auth-gateway
 # makes the LLM calls, so no credential enters the VM. --darwin runs omp on macOS
-# itself, under nono.
+# itself, under nono, with the same access and the same gateway.
 {
   config,
   host,
@@ -18,26 +18,24 @@ let
   nonoPkg = inputs.llm-agents.packages.${host.system}.nono;
   secretPolicy = import ./policy.nix { inherit host lib; };
 
-  # Evaluated, not built: the CLI builds it in the background after a switch, so a Linux
+  # Evaluated, not built: the CLI builds them in the background after a switch, so a Linux
   # builder that is down never blocks one.
-  guest = import ./guest.nix {
-    inherit inputs lib;
-    guestSystem = if host.isDarwin then "aarch64-linux" else host.system;
-    hostIsDarwin = host.isDarwin;
-  };
+  guest = import ./guest.nix { inherit inputs lib host; };
+  guestHome = import ./home.nix { inherit inputs lib host; };
 
   expandHome =
     p: if lib.hasPrefix "~/" p then "${config.hm.home.homeDirectory}/${lib.removePrefix "~/" p}" else p;
 
   deniedPaths = map expandHome (secretPolicy.secretFiles ++ secretPolicy.secretDirs);
 
-  # Native --darwin fallback profile consumed by `nono run --profile`.
+  # What every --darwin session may use on macOS. The CLI adds the session's own folders,
+  # network, and environment; see nativeLaunch.
   nonoProfile = pkgs.writeText "temenos-nono-profile.json" (
     builtins.toJSON {
       extends = "default";
       meta = {
         name = "temenos-darwin";
-        description = "Native host fallback profile for temenos --darwin";
+        description = "Base profile for temenos --darwin";
       };
       groups.include = [
         "nix_runtime"
@@ -54,16 +52,11 @@ let
           "/run/current-system"
           "${config.hm.home.homeDirectory}/.gitconfig"
           "${config.hm.xdg.configHome}/git"
-        ];
-        allow = [
-          "${config.hm.home.homeDirectory}/.omp"
-          "${config.hm.home.homeDirectory}/.cache"
-          "${config.hm.home.homeDirectory}/checkouts"
+          "${config.hm.xdg.configHome}/nix"
         ];
         deny = deniedPaths;
       };
-      network.block = false;
-      workdir.access = "readwrite";
+      workdir.access = "none";
     }
   );
 
@@ -80,6 +73,7 @@ let
     runtimeEnv = {
       TEMENOS_BROKER_PORT = toString cfg.brokerPort;
       TEMENOS_GATEWAY_PORT = toString cfg.gatewayPort;
+      TEMENOS_GH_BIN = lib.getExe pkgs.gh;
     }
     // musePkg
     // llamaPkg;
@@ -136,6 +130,7 @@ let
       TEMENOS_DENIED = lib.concatStringsSep ":" deniedPaths;
       TEMENOS_WIKI = aiCfg.memory.dataDir;
       TEMENOS_GUEST_IMAGE = builtins.unsafeDiscardStringContext guest.bundle.outPath;
+      TEMENOS_GUEST_HOME = builtins.unsafeDiscardStringContext guestHome.outPath;
       TEMENOS_GUEST_FLAKE = "path:${inputs.self}";
       TEMENOS_VCPU = toString cfg.vcpu;
       TEMENOS_MEM = toString cfg.mem;

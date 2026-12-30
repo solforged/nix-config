@@ -6,9 +6,12 @@ import { dirname, join, relative } from "node:path";
 import ompCommands from "./omp-commands.json" with { type: "json" };
 
 export const DEFAULT_CONFIG = Object.freeze({
-  scope: "src",
+  // Only the project itself. "src" adds the rest of ~/src, for reading.
+  scope: "cwd",
   memory: "rw",
   net: Object.freeze({ kind: "open" }),
+  // Read-only, except that an isolated session starts without; see githubAccess().
+  github: undefined,
   cow: false,
   isolated: false,
   darwin: false,
@@ -24,6 +27,16 @@ export function parseMemoryMode(raw) {
   if (raw === "rw" || raw === "ro" || raw === "off") return raw;
   if (raw === "on") return "rw";
   throw new Error(`invalid memory mode "${raw}" (expected "rw", "ro", or "off")`);
+}
+
+export function parseGithubAccess(raw) {
+  if (raw === "rw" || raw === "ro" || raw === "off") return raw;
+  throw new Error(`invalid GitHub access "${raw}" (expected "rw", "ro", or "off")`);
+}
+
+// An isolated session sees one directory and nothing else of the user's, unless told to.
+export function githubAccess({ github }, isolated) {
+  return github ?? (isolated ? "off" : "ro");
 }
 
 export function parseNetPolicy(raw) {
@@ -63,11 +76,29 @@ export function formatNetPolicy(policy) {
   return policy.kind;
 }
 
-const MEMORY_RANK = { off: 0, ro: 1, rw: 2 };
+const isBlindRun = (id) => /^[a-f0-9]{12}$/.test(id);
+
+// What a blind session gets: the project, a model, and only what its own command line adds.
+// The project's settings do not count, because they are not part of what is being tested.
+export function blindPolicy(cli) {
+  return {
+    ...DEFAULT_CONFIG,
+    memory: "off",
+    net: cli.net ?? { kind: "llm-only" },
+    github: cli.github ?? "off",
+    cow: Boolean(cli.cow),
+    isolated: true,
+    blind: cli.blind,
+    add: cli.add,
+  };
+}
+
+// Memory and GitHub access have the same levels.
+const ACCESS_RANK = { off: 0, ro: 1, rw: 2 };
 const NET_RANK = { off: 0, "llm-only": 1, allowlist: 2, open: 3 };
 
-export function isMemoryEscalation(fromMode, toMode) {
-  return MEMORY_RANK[toMode] > MEMORY_RANK[fromMode];
+export function isAccessEscalation(fromMode, toMode) {
+  return ACCESS_RANK[toMode] > ACCESS_RANK[fromMode];
 }
 
 export function isNetEscalation(fromPolicy, toPolicy) {
@@ -93,6 +124,12 @@ export function hostMatchesAllowlist(host, patterns) {
     }
   }
   return false;
+}
+
+// Whether a session on the host itself has to start again for this change. "open" is the
+// host's own network there; for anything less, only the daemon's proxy is in reach.
+export function needsRestart(session, nextNet) {
+  return Boolean(session.native) && (session.net.kind === "open") !== (nextNet.kind === "open");
 }
 
 export function isHostAllowed(policy, host) {
@@ -293,6 +330,7 @@ export function parseReload(text) {
   const { action, value, resumeSessionId } = JSON.parse(text);
   const resumeId = /^[0-9a-zA-Z-]{8,64}$/.test(resumeSessionId ?? "") ? resumeSessionId : null;
   if (action === "memory") return { resumeId, memory: parseMemoryMode(String(value)) };
+  if (action === "github") return { resumeId, github: parseGithubAccess(String(value)) };
   if (action === "add-dir") {
     if (!isPlain(String(value))) throw new Error("invalid folder in the session's request");
     return { resumeId, addDir: String(value) };
@@ -371,6 +409,9 @@ export function parseProjectConfig(text) {
       case "net":
         out.net = parseNetPolicy(String(value));
         break;
+      case "github":
+        out.github = parseGithubAccess(String(value));
+        break;
       case "cow":
       case "isolated":
       case "darwin":
@@ -408,6 +449,7 @@ export function isOmpSubcommand(ompArgs) {
 const SUBCOMMANDS = new Set([
   "in",
   "net",
+  "github",
   "shell",
   "up",
   "stop",
@@ -432,9 +474,11 @@ function parseLaunch(argv, asOmp) {
     scope: undefined,
     memory: undefined,
     net: undefined,
+    github: undefined,
     cow: undefined,
     isolated: undefined,
     darwin: undefined,
+    blind: undefined,
     add: [],
     ompArgs: [],
   };
@@ -462,12 +506,19 @@ function parseLaunch(argv, asOmp) {
       opts.net = parseNetPolicy(argv[++i] ?? "");
     } else if (arg.startsWith("--net=")) {
       opts.net = parseNetPolicy(arg.slice("--net=".length));
+    } else if (arg.startsWith("--github=")) {
+      opts.github = parseGithubAccess(arg.slice("--github=".length));
     } else if (arg === "--walled") {
       opts.net = { kind: "llm-only" };
     } else if (arg === "--cow") {
       opts.cow = true;
     } else if (arg === "--isolated") {
       opts.isolated = true;
+    } else if (arg === "--blind") {
+      opts.blind = true;
+    } else if (arg.startsWith("--blind=")) {
+      opts.blind = arg.slice("--blind=".length);
+      if (!isBlindRun(opts.blind)) throw new Error(`invalid blind run "${opts.blind}"`);
     } else if (arg === "--darwin") {
       opts.darwin = true;
     } else if (arg === "--add") {
@@ -494,12 +545,13 @@ function parseLaunch(argv, asOmp) {
 
 // The flags that start a session again with exactly the access it has now. They are all
 // spelled out, so a default or project setting that changes later cannot widen it.
-export function accessFlags({ memory, net, scope, isolated, darwin, add }) {
+export function accessFlags({ memory, net, github, scope, isolated, darwin, blind, add }) {
   return [
     `--memory=${memory}`,
     `--net=${formatNetPolicy(net)}`,
+    ...(github ? [`--github=${github}`] : []),
     `--scope=${scope}`,
-    ...(isolated ? ["--isolated"] : []),
+    ...(blind ? [`--blind=${blind}`] : isolated ? ["--isolated"] : []),
     ...(darwin ? ["--darwin"] : []),
     ...add.map(({ path, mode }) => `--add=${path}:${mode}`),
   ];
@@ -510,6 +562,7 @@ export function mergePolicy(base, projectOverrides, cliOverrides) {
     scope: cliOverrides.scope ?? projectOverrides.scope ?? base.scope,
     memory: cliOverrides.memory ?? projectOverrides.memory ?? base.memory,
     net: cliOverrides.net ?? projectOverrides.net ?? base.net,
+    github: cliOverrides.github ?? projectOverrides.github ?? base.github,
     cow: cliOverrides.cow ?? projectOverrides.cow ?? base.cow,
     isolated: cliOverrides.isolated ?? projectOverrides.isolated ?? base.isolated,
     darwin: cliOverrides.darwin ?? projectOverrides.darwin ?? base.darwin,

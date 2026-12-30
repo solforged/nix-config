@@ -31,6 +31,12 @@ let
       eval-temenos-guest-linux = pkgs.writeText "eval-temenos-guest-linux" (
         builtins.unsafeDiscardStringContext self.packages.x86_64-linux.temenos-guest.drvPath
       );
+      eval-temenos-home-darwin = pkgs.writeText "eval-temenos-home-darwin" (
+        builtins.unsafeDiscardStringContext self.packages.aarch64-darwin.temenos-home.drvPath
+      );
+      eval-temenos-home-linux = pkgs.writeText "eval-temenos-home-linux" (
+        builtins.unsafeDiscardStringContext self.packages.x86_64-linux.temenos-home.drvPath
+      );
     };
 
   # Evaluate every project template devShell offline against our pinned nixpkgs.

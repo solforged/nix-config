@@ -3,17 +3,20 @@ import test from "node:test";
 import {
   accessFlags,
   addDirProblem,
+  blindPolicy,
   classifyCwd,
   DEFAULT_CONFIG,
   deniedOverlap,
   formatNetPolicy,
+  githubAccess,
   hostOnlyOption,
   isBlockedIp,
   isHostAllowed,
-  isMemoryEscalation,
+  isAccessEscalation,
   isNetEscalation,
   isOmpSubcommand,
   mergePolicy,
+  needsRestart,
   nixEgressPolicy,
   parseCliArgs,
   parseNetPolicy,
@@ -78,10 +81,10 @@ test("net policy parsing, matching, and escalation ordering", () => {
     false,
   );
 
-  assert.equal(isMemoryEscalation("rw", "off"), false);
-  assert.equal(isMemoryEscalation("ro", "off"), false);
-  assert.equal(isMemoryEscalation("off", "ro"), true);
-  assert.equal(isMemoryEscalation("ro", "rw"), true);
+  assert.equal(isAccessEscalation("rw", "off"), false);
+  assert.equal(isAccessEscalation("ro", "off"), false);
+  assert.equal(isAccessEscalation("off", "ro"), true);
+  assert.equal(isAccessEscalation("ro", "rw"), true);
 });
 
 test("project config + CLI override precedence", () => {
@@ -191,16 +194,54 @@ test("the shared Nix daemon is never a way around a restricted session", () => {
 test("a session started again from its access flags has the same access", () => {
   const add = [{ path: "/Users/me/src/a b", mode: "rw" }, { path: "/Users/me/notes.md", mode: "ro" }];
   for (const access of [
-    { memory: "off", net: parseNetPolicy("llm-only"), scope: "cwd", isolated: true, darwin: false, add: [] },
-    { memory: "rw", net: parseNetPolicy("allow:a.com,b.com"), scope: "src", isolated: false, darwin: true, add },
+    { memory: "off", net: parseNetPolicy("llm-only"), github: "off", scope: "cwd", isolated: true, darwin: false, add: [] },
+    { memory: "rw", net: parseNetPolicy("allow:a.com,b.com"), github: "ro", scope: "src", isolated: false, darwin: true, add },
   ]) {
     const { opts } = parseCliArgs(["omp", ...accessFlags(access), "--restore", "chat"]);
     assert.deepEqual(opts.ompArgs, ["--restore", "chat"]);
     // The strictest and the loosest project settings alike give way to the flags.
-    for (const project of [{ memory: "off", net: parseNetPolicy("off"), scope: "cwd" }, { memory: "rw", net: parseNetPolicy("open") }]) {
+    for (const project of [
+      { memory: "off", net: parseNetPolicy("off"), github: "off", scope: "cwd" },
+      { memory: "rw", net: parseNetPolicy("open"), github: "rw" },
+    ]) {
       assert.deepEqual(mergePolicy(DEFAULT_CONFIG, project, opts), { ...access, cow: false });
     }
   }
+});
+
+test("GitHub is read-only by default, and an isolated session starts without it", () => {
+  assert.equal(githubAccess(DEFAULT_CONFIG, false), "ro");
+  assert.equal(githubAccess(DEFAULT_CONFIG, true), "off");
+  const merged = mergePolicy(DEFAULT_CONFIG, parseProjectConfig('github = "rw"'), parseCliArgs(["--github=ro"]).opts);
+  assert.equal(githubAccess(merged, true), "ro");
+  assert.throws(() => parseCliArgs(["--github=write"]), /invalid GitHub access/);
+});
+
+test("a blind session takes nothing but its own flags, and starts again as the same run", () => {
+  const blind = (...argv) => blindPolicy(parseCliArgs(["omp", ...argv]).opts);
+  assert.deepEqual(blind("--blind"), {
+    ...DEFAULT_CONFIG,
+    memory: "off",
+    net: { kind: "llm-only" },
+    github: "off",
+    isolated: true,
+    blind: true,
+  });
+  assert.equal(blind("--blind", "--net=open").net.kind, "open");
+
+  const run = "0123456789ab";
+  const flags = accessFlags({ ...blind("--blind"), blind: run });
+  assert.equal(flags.includes("--isolated"), false);
+  assert.equal(parseCliArgs(["omp", ...flags]).opts.blind, run);
+  assert.throws(() => parseCliArgs(["omp", "--blind=../other"]), /invalid blind run/);
+});
+
+test("a session on macOS starts again when it gains or loses the open network", () => {
+  const [open, llm, off] = ["open", "llm-only", "off"].map(parseNetPolicy);
+  assert.equal(needsRestart({ native: true, net: open }, llm), true);
+  assert.equal(needsRestart({ native: true, net: off }, open), true);
+  assert.equal(needsRestart({ native: true, net: llm }, off), false);
+  assert.equal(needsRestart({ native: false, net: open }, off), false);
 });
 
 test("a session can ask for one more project, but not for a disguised or wider folder", () => {

@@ -29,7 +29,7 @@ let
     autoMemoryEnabled = false;
     skipDangerousModePermissionPrompt = true;
     theme = "auto";
-    worktree.baseRef = "fresh";
+    worktree.baseRef = "head";
     statusLine = {
       type = "command";
       command = "~/.local/bin/nix-config-agent-statusline --harness claude";
@@ -42,9 +42,23 @@ let
     sandbox = {
       enabled = true;
       autoAllowBashIfSandboxed = true;
-      filesystem.denyRead = secretFiles ++ secretDirs;
+      filesystem = {
+        allowWrite = [
+          "~/.cache/uv"
+        ]
+        ++ lib.optionals aiCfg.ovnfs.enable [
+          "~/checkouts"
+          "~/.local/state/ovnfs/git"
+          "~/.local/state/ovnfs/bases"
+        ]
+        ++ lib.optional aiCfg.memory.enable aiCfg.memory.dataDir;
+        denyRead = secretFiles ++ secretDirs;
+      };
     };
     hooks.Stop = [ (hook "~/.local/bin/nix-config-diff-budget-stop --harness claude" 5) ];
+  }
+  // lib.optionalAttrs host.isDarwin {
+    env.SSL_CERT_FILE = "/etc/ssl/cert.pem";
   };
 
   # Keys that exist only while their feature is on. Overrides replace lists
@@ -52,27 +66,22 @@ let
   # pruned instead of left pointing at hook binaries the switch removed.
   featureSettings = [
     {
-      enable = aiCfg.ovnfs.enable || aiCfg.memory.enable;
-      path = [
-        "sandbox"
-        "filesystem"
-        "allowWrite"
-      ];
-      value =
-        lib.optionals aiCfg.ovnfs.enable [
-          "~/checkouts"
-          "~/.local/state/ovnfs/git"
-          "~/.local/state/ovnfs/bases"
-        ]
-        ++ lib.optional aiCfg.memory.enable aiCfg.memory.dataDir;
-    }
-    {
       enable = aiCfg.ovnfs.enable;
       path = [
         "sandbox"
         "excludedCommands"
       ];
-      value = [ "ovnfs *" ];
+      value = [
+        "fleet-ovnfs-new *"
+        "ovnfs ls *"
+        "ovnfs status *"
+        "ovnfs start *"
+        "ovnfs diff *"
+        "ovnfs apply *"
+        "ovnfs land *"
+        "ovnfs pull *"
+        "ovnfs rm *"
+      ];
     }
     {
       enable = aiCfg.memory.enable;
@@ -107,22 +116,6 @@ let
       value = [
         (hook "~/.local/bin/nix-config-vale-post-edit" 20 // { matcher = "Write|Edit|MultiEdit"; })
       ];
-    }
-    {
-      enable = aiCfg.ovnfs.enable;
-      path = [
-        "hooks"
-        "WorktreeCreate"
-      ];
-      value = [ (hook "~/.local/bin/nix-config-ovnfs-worktree-create" 60) ];
-    }
-    {
-      enable = aiCfg.ovnfs.enable;
-      path = [
-        "hooks"
-        "WorktreeRemove"
-      ];
-      value = [ (hook "~/.local/bin/nix-config-ovnfs-worktree-remove" 60) ];
     }
   ];
 
@@ -175,7 +168,16 @@ in
           path = "${config.hm.home.homeDirectory}/.claude/settings.json";
           format = "json";
           overrides = settings;
-          pruneKeys = map (feature: feature.path) disabledFeatures;
+          pruneKeys = map (feature: feature.path) disabledFeatures ++ [
+            [
+              "hooks"
+              "WorktreeCreate"
+            ]
+            [
+              "hooks"
+              "WorktreeRemove"
+            ]
+          ];
           mode = "600";
         };
       };

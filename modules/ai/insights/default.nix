@@ -48,9 +48,12 @@ let
     text = ''
       export PATH="$PATH:/etc/profiles/per-user/${host.user}/bin"
 
+      state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/insights"
+      (umask 077 && mkdir -p "$state_dir")
+
       # The kernel drops the lock when the run exits, crashes included; the
       # exec below keeps fd 9 open for the extractor's lifetime.
-      exec 9>"''${TMPDIR:-/tmp}/nix-config-insights-extract.flock"
+      exec 9>"$state_dir/extract.flock"
       if ! flock -n 9; then
         echo "ai-insights: another extraction run is already active" >&2
         exit 0

@@ -148,6 +148,10 @@ After later switches, the running extension loads the new files the next time it
 
 On hosts with `my.ai.sandbox.enable`, Tern also gets the `temenos` plugin. Its palette command **New sandboxed tab** opens a shell inside the sandbox, in the focused tab's directory. When Tern restarts or reopens a closed tab, sandboxed shells and `omp` chats come back with the memory and network access they had.
 
+Session programs and dotfiles come from `hosts/temenos`; changes reach new sessions after a switch. A session sees only its project until you `/add-dir` another.
+
+GitHub tokens stay on the host: `~/.config/git/github-readonly-token`, or `gh`'s own, for all your repositories, after `/temenos github rw`.
+
 Project toolchains stay out of global host packages. New repositories initialize standalone devShells from `templates/{python,node,bun,rust}` via `nix flake init -t nix-config#<template>` and enter them with `direnv`.
 
 ## Routine maintenance

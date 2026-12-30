@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { parseArgs } from "./cli.mjs";
@@ -403,6 +403,8 @@ test("parseJsonOutput, parseArgs, and HTML report rendering handle edge cases sa
     const saved = saveReport(dir, md, { html: true, date: "2026-12-21" });
     assert.ok(saved.markdownPath.endsWith("2026-12-21.md"));
     assert.ok(saved.htmlPath.endsWith("2026-12-21.html"));
+    assert.equal(statSync(saved.markdownPath).mode & 0o777, 0o600);
+    assert.equal(statSync(dirname(saved.markdownPath)).mode & 0o777, 0o700);
     const html = readFileSync(saved.htmlPath, "utf8");
     assert.match(html, /<table><thead><tr>/);
     assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);

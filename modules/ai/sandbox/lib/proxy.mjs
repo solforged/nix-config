@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Host-side temenos daemon:
 //   1. v.sock_3128 : Session-framed HTTP/HTTPS CONNECT egress proxy (live policy,
-//                    DNS-rebinding protection, blocks LAN/Tailscale/metadata IPs)
+//                    DNS-rebinding protection, blocks LAN/Tailscale/metadata IPs).
+//                    Signs a session's requests to GitHub in, see github.mjs
 //   2. v.sock_4000 : omp auth-gateway bridge. The host adds the gateway token, and
 //                    the gateway makes the provider call, so no credential enters the VM.
 //                    Usage limits come without the accounts they belong to.
@@ -22,6 +23,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import net from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import tls from "node:tls";
+import { githubAuthorization, hostGithubToken, isGithub } from "./github.mjs";
 import { createLocalLlmManager, parseLocalLlmRoute } from "./local-llm.mjs";
 import { createPortSharer } from "./ports.mjs";
 import {
@@ -29,8 +32,11 @@ import {
   guestUsage,
   isBlockedIp,
   isHostAllowed,
+  isAccessEscalation,
   isNetEscalation,
+  needsRestart,
   nixEgressPolicy,
+  parseGithubAccess,
   parseNetPolicy,
 } from "./policy.mjs";
 
@@ -143,14 +149,14 @@ function rewriteHead(requestLine, headerLines, dropped, added = []) {
   return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
 }
 
-function splice(client, target, { preface, reply, failure }) {
+function splice(client, target, { preface, reply, failure, connect = net.connect, ready = "connect" }) {
   let connected = false;
-  const upstream = net.connect(target);
+  const upstream = connect(target);
   upstream.on("error", () => {
     if (connected) client.destroy();
     else writeHttpError(client, 502, failure);
   });
-  upstream.on("connect", () => {
+  upstream.on(ready, () => {
     connected = true;
     if (reply) client.write(reply);
     if (preface.length > 0) upstream.write(preface);
@@ -158,6 +164,23 @@ function splice(client, target, { preface, reply, failure }) {
     upstream.pipe(client);
   });
   client.on("close", () => upstream.destroy());
+}
+
+// Fails if this process may not open connections, as under an agent's sandbox. One that is
+// refused, because the gateway is not up yet, is fine.
+function assertMayConnect(port) {
+  return new Promise((resolve, reject) => {
+    const conn = net.connect({ host: "127.0.0.1", port });
+    conn.on("connect", () => {
+      conn.destroy();
+      resolve();
+    });
+    conn.on("error", (err) => {
+      if (err.code === "EPERM" || err.code === "EACCES") {
+        reject(new Error(`temenos-daemon cannot run inside a sandbox that blocks its network (${err.message})`));
+      } else resolve();
+    });
+  });
 }
 
 export async function createTemenosDaemon(options = {}) {
@@ -177,6 +200,8 @@ export async function createTemenosDaemon(options = {}) {
       return dns.lookup(host, { all: true, verbatim: true });
     });
   const allowPrivateUpstream = Boolean(options.allowPrivateUpstream);
+  const githubToken = options.githubToken || hostGithubToken;
+  const secureUpstream = options.secureUpstream || { connect: tls.connect, ready: "secureConnect" };
   // Sharing one of these while its service is down would hand a session its clients.
   const portSharer = createPortSharer({
     reserved: [gatewayPort, Number(process.env.TEMENOS_BROKER_PORT || "8765")],
@@ -191,14 +216,15 @@ export async function createTemenosDaemon(options = {}) {
 
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
 
-  /** @type {Map<string, { id: string, token: string, memory: string, scope: string, isolated: boolean, net: any, cwd: string, portalDir: string, nixToken: string, startedAt: string, notify: (event: object) => void }>} */
+  /** @type {Map<string, { id: string, token: string, memory: string, scope: string, isolated: boolean, native: boolean, net: any, github: string, cwd: string, portalDir: string, nixToken: string, startedAt: string, notify: (event: object) => void }>} */
   const sessions = new Map();
 
   function lookupSession(frame) {
     if (frame.id === "nix-daemon") {
-      const live = [...sessions.values()];
-      if (!live.some((s) => s.nixToken && s.nixToken === frame.token)) return null;
-      return { id: "nix-daemon", net: nixEgressPolicy(live.map((s) => s.net)) };
+      // Each VM has a Nix daemon and a token of its own, shared by the sessions in it.
+      const inVm = [...sessions.values()].filter((s) => s.nixToken && s.nixToken === frame.token);
+      if (inVm.length === 0) return null;
+      return { id: "nix-daemon", net: nixEgressPolicy(inVm.map((s) => s.net)) };
     }
     const s = sessions.get(frame.id);
     if (!s || s.token !== frame.token) return null;
@@ -209,6 +235,11 @@ export async function createTemenosDaemon(options = {}) {
     session.net = next;
     session.notify({ event: "net", net: formatNetPolicy(next) });
     sharePorts(session);
+  }
+
+  function setGithub(session, access) {
+    session.github = access;
+    session.notify({ event: "github", github: access });
   }
 
   // A page open in the browser has the browser's network, so sharing one would be a way
@@ -282,30 +313,53 @@ export async function createTemenosDaemon(options = {}) {
           return;
         }
 
-        // Plain HTTP proxy request (e.g. GET http://example.com/path HTTP/1.1).
-        let parsedUrl;
-        try {
-          parsedUrl = new URL(target);
-        } catch {
+        // Plain HTTP proxy request (e.g. GET http://example.com/path HTTP/1.1). One with only
+        // a path comes from `gh`, which takes this proxy's socket for the server itself. It
+        // asks for encrypted hosts only, some of them not GitHub's own, such as downloads.
+        const forServer = target.startsWith("/");
+        const hostHeader = lines.find((l) => /^host\s*:/i.test(l))?.replace(/^host\s*:\s*/i, "");
+        const parsedUrl = URL.parse(forServer ? `http://${hostHeader}${target}` : target);
+        if (!parsedUrl || (forServer && !hostHeader)) {
           writeHttpError(client, 400, "Invalid proxy URL");
           return;
         }
-        const port = parsedUrl.port ? Number(parsedUrl.port) : 80;
+        const github = isGithub(parsedUrl.hostname);
+        const secure = forServer || github;
+        const port = parsedUrl.port ? Number(parsedUrl.port) : secure ? 443 : 80;
         const resolved = await resolveAndValidateHost(session.net, parsedUrl.hostname);
         if (!resolved.ok) {
           writeHttpError(client, resolved.code, resolved.reason);
           return;
         }
 
+        const dropped = ["proxy-connection", "proxy-authorization"];
+        const added = [];
+        if (github) {
+          // Whatever the guest sends here is a placeholder.
+          dropped.push("authorization");
+          let token;
+          try {
+            token = await githubToken(session.github);
+          } catch (err) {
+            writeHttpError(client, 502, "No GitHub token on the host", `No GitHub token on the host: ${err.message}`);
+            return;
+          }
+          if (token) added.push(githubAuthorization(parsedUrl.hostname, token));
+        }
         const forwarded = rewriteHead(
           `${method} ${parsedUrl.pathname}${parsedUrl.search} ${version}`,
           lines.slice(1),
-          ["proxy-connection", "proxy-authorization"],
+          dropped,
+          added,
         );
         splice(
           client,
-          { host: resolved.address, port, family: resolved.family },
-          { preface: Buffer.concat([forwarded, bodyPrefix]), failure: "Upstream connect failed" },
+          { host: resolved.address, port, family: resolved.family, ...(secure && { servername: parsedUrl.hostname }) },
+          {
+            preface: Buffer.concat([forwarded, bodyPrefix]),
+            failure: "Upstream connect failed",
+            ...(secure && secureUpstream),
+          },
         );
       });
     });
@@ -446,6 +500,7 @@ export async function createTemenosDaemon(options = {}) {
                 id: session.id,
                 memory: session.memory,
                 net: formatNetPolicy(session.net),
+                github: session.github,
                 scope: session.scope,
                 isolated: session.isolated,
               })}\n`,
@@ -454,12 +509,12 @@ export async function createTemenosDaemon(options = {}) {
           }
           if (req.op === "set-net") {
             const next = parseNetPolicy(String(req.net || ""));
-            if (isNetEscalation(session.net, next)) {
+            if (isNetEscalation(session.net, next) || needsRestart(session, next)) {
               client.write(
                 `${JSON.stringify({
                   ok: false,
                   requiresHostConfirm: true,
-                  error: "network escalation requires host confirmation",
+                  error: "this change goes through the host",
                 })}\n`,
               );
               return;
@@ -468,6 +523,13 @@ export async function createTemenosDaemon(options = {}) {
             client.write(
               `${JSON.stringify({ ok: true, net: formatNetPolicy(session.net) })}\n`,
             );
+            return;
+          }
+          if (req.op === "set-github") {
+            const next = parseGithubAccess(String(req.github));
+            const refused = isAccessEscalation(session.github, next);
+            if (!refused) setGithub(session, next);
+            client.write(`${JSON.stringify({ ok: !refused, requiresHostConfirm: refused, github: session.github })}\n`);
             return;
           }
           if (req.op === "chat") {
@@ -546,9 +608,13 @@ export async function createTemenosDaemon(options = {}) {
         memory: req.memory,
         scope: req.scope,
         isolated: Boolean(req.isolated),
+        // Runs on this machine itself, under nono, instead of in a VM.
+        native: Boolean(req.native),
         cwd: req.cwd || "",
         portalDir: req.portalDir || "",
         net: parseNetPolicy(String(req.net)),
+        // Sessions from before there was a choice do not send one.
+        github: parseGithubAccess(req.github ?? "off"),
         startedAt: sessions.get(req.id)?.startedAt || new Date().toISOString(),
         web: sessions.get(req.id)?.web,
         notify: lease.notify,
@@ -562,12 +628,26 @@ export async function createTemenosDaemon(options = {}) {
       if (req.id) {
         const s = sessions.get(req.id);
         if (!s) throw new Error(`session not found: ${req.id}`);
+        if (needsRestart(s, next)) throw new Error("a --darwin session changes this itself, with /temenos net");
         setNet(s, next);
         return { ok: true, id: s.id, net: formatNetPolicy(next) };
       }
       // Update all active sessions when no session id is specified.
-      for (const s of sessions.values()) setNet(s, next);
-      return { ok: true, updated: sessions.size, net: formatNetPolicy(next) };
+      const changed = [...sessions.values()].filter((s) => !needsRestart(s, next));
+      for (const s of changed) setNet(s, next);
+      return {
+        ok: true,
+        updated: changed.length,
+        unchanged: sessions.size - changed.length,
+        net: formatNetPolicy(next),
+      };
+    }
+    if (req.op === "set-github") {
+      const next = parseGithubAccess(String(req.github));
+      const targets = req.id ? [sessions.get(req.id)] : [...sessions.values()];
+      if (targets.includes(undefined)) throw new Error(`session not found: ${req.id}`);
+      for (const s of targets) setGithub(s, next);
+      return { ok: true, updated: targets.length, github: next };
     }
     if (req.op === "list") {
       return {
@@ -576,8 +656,10 @@ export async function createTemenosDaemon(options = {}) {
           id: s.id,
           memory: s.memory,
           net: formatNetPolicy(s.net),
+          github: s.github,
           scope: s.scope,
           isolated: s.isolated,
+          native: s.native,
           cwd: s.cwd,
           portalDir: s.portalDir,
           ports: s.web?.link.list() ?? {},
@@ -610,6 +692,10 @@ export async function createTemenosDaemon(options = {}) {
     guestCtrl: join(runDir, "v.sock_4001"),
     hostCtl: join(runDir, "ctl.sock"),
   };
+
+  // `temenos` run in such a sandbox cannot reach a running daemon either, so it starts
+  // another. That one must not replace the sockets of the daemon that works.
+  await assertMayConnect(gatewayPort);
 
   const connections = new Set();
   const servers = await Promise.all([
