@@ -5,8 +5,11 @@
 //   Ctrl+Alt+M : Toggle memory (rw <-> off) via host-confirmed session reload
 //   Ctrl+Alt+N : Cycle network policy (open -> llm-only -> off -> open;
 //                downgrades apply live with zero restart, upgrades ask host)
+//
+// The session's web servers open in the host's browser at the same port. When a port is
+// taken there, this tells the agent and the user which one replaces it.
 
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
@@ -37,16 +40,32 @@ function rpcCtrl(sockPath: string, payload: Record<string, unknown>): Promise<Re
   });
 }
 
-function getResumeSessionId(ctx: ExtensionContext): string | undefined {
-  const sm = (ctx as { sessionManager?: { getSessionId?: () => string | undefined } }).sessionManager;
-  return sm?.getSessionId?.();
+// The host port of each web server running in this session right now.
+function sharedPorts(sockPath: string): Promise<Record<string, number>> {
+  const { promise, resolve } = Promise.withResolvers<Record<string, number>>();
+  const conn = net.createConnection(sockPath);
+  let data = "";
+  conn.setEncoding("utf8");
+  conn.setTimeout(2000, () => conn.destroy());
+  conn.on("error", () => {});
+  conn.on("data", chunk => {
+    data += chunk;
+  });
+  conn.on("close", () => {
+    try {
+      resolve(JSON.parse(data));
+    } catch {
+      resolve({}); // Not running, or no answer in time.
+    }
+  });
+  return promise;
 }
 
 function triggerHostReload(reloadFile: string, payload: Record<string, unknown>, ctx: ExtensionContext): void {
-  writeFileSync(
-    reloadFile,
-    JSON.stringify({ ...payload, resumeSessionId: getResumeSessionId(ctx) }),
-  );
+  // omp saves a chat with its first message; before that there is nothing to resume.
+  const file = ctx.sessionManager.getSessionFile();
+  const resumeSessionId = file && existsSync(file) ? ctx.sessionManager.getSessionId() : undefined;
+  writeFileSync(reloadFile, JSON.stringify({ ...payload, resumeSessionId }));
   // Hand control back to the host `temenos` wrapper, which applies downgrades
   // immediately or confirms upgrades on /dev/tty before resuming this session.
   process.exit(RELOAD_EXIT_CODE);
@@ -89,6 +108,29 @@ export default function temenosExtension(pi: ExtensionAPI): void {
   let currentMem = process.env.TEMENOS_MEMORY || "rw";
   let currentNet = process.env.TEMENOS_NET || "open";
   const currentScope = process.env.TEMENOS_SCOPE || "src";
+
+  const announced = new Set<string>();
+
+  // Web servers whose port was taken on the host, reported once each.
+  async function movedPorts(ctx: ExtensionContext): Promise<string | undefined> {
+    const ports = await sharedPorts(process.env.TEMENOS_PORTS_SOCK || "/run/box-ports.sock");
+    const moved = Object.entries(ports).filter(
+      ([port, hostPort]) => Number(port) !== hostPort && !announced.has(`${port} ${hostPort}`),
+    );
+    if (moved.length === 0) return undefined;
+    for (const [port, hostPort] of moved) announced.add(`${port} ${hostPort}`);
+    if (ctx.agent.kind === "main") {
+      for (const [port, hostPort] of moved) {
+        ctx.ui.notify(`Port ${port} is in use on your machine; this session's is at http://localhost:${hostPort}`, "info");
+      }
+    }
+    return moved
+      .map(
+        ([port, hostPort]) =>
+          `Port ${port} is already in use on the user's machine, so your server on ${port} opens there at http://localhost:${hostPort}. Give the user that link; keep using ${port} yourself.`,
+      )
+      .join("\n");
+  }
 
   function updateBadge(ctx: ExtensionContext) {
     const ui = ctx.ui as { setStatus?: (key: string, text: string | undefined) => void };
@@ -137,8 +179,37 @@ export default function temenosExtension(pi: ExtensionAPI): void {
     }
   }
 
+  // Tells the host which chat is open, so that the terminal can bring it back later. A
+  // new chat has nothing to bring back until omp has saved it.
+  let reportedChat: string | undefined;
+  async function reportChat(ctx: ExtensionContext) {
+    if (ctx.agent.kind !== "main") return;
+    const id = ctx.sessionManager.getSessionId();
+    const file = ctx.sessionManager.getSessionFile();
+    if (id === reportedChat || !file || !existsSync(file)) return;
+    try {
+      if ((await rpcCtrl(ctlSock, { op: "chat", id })).ok) reportedChat = id;
+    } catch {
+      // The next event tries again.
+    }
+  }
+
   pi.on("session_start", async (_event, ctx) => {
     await refreshStatus(ctx);
+    await reportChat(ctx);
+  });
+  pi.on("session_switch", async (_event, ctx) => {
+    await reportChat(ctx);
+  });
+
+  pi.on("tool_result", async (_event, ctx) => {
+    await reportChat(ctx);
+    const additionalContext = await movedPorts(ctx);
+    return additionalContext ? { additionalContext } : undefined;
+  });
+  pi.on("agent_end", async (_event, ctx) => {
+    await reportChat(ctx);
+    await movedPorts(ctx);
   });
 
   pi.registerShortcut("ctrl+alt+m", {

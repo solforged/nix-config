@@ -70,9 +70,8 @@ export default function (pi: ExtensionAPI) {
 
   // Inside a temenos microVM, host temenos-daemon owns the native Metal/CUDA
   // Muse server and exposes its allowlisted OpenAI endpoints over vsock.
-  const bridgedBaseUrl = process.env.TEMENOS_SESSION_ID
-    ? `${(process.env.OMP_AUTH_BROKER_URL || "http://127.0.0.1:4000").replace(/\/+$/, "")}/temenos-local/${provider}/v1`
-    : undefined;
+  const gatewayUrl = process.env.TEMENOS_GATEWAY_URL;
+  const bridgedBaseUrl = gatewayUrl && `${gatewayUrl}/temenos-local/${provider}/v1`;
 
   let server: MuseServer | undefined;
   function stopServer() {

@@ -78,6 +78,7 @@ let
     name = "temenos-daemon";
     runtimeInputs = [ pkgs.nodejs ];
     runtimeEnv = {
+      TEMENOS_BROKER_PORT = toString cfg.brokerPort;
       TEMENOS_GATEWAY_PORT = toString cfg.gatewayPort;
     }
     // musePkg
@@ -110,10 +111,10 @@ let
       daemonBin
       vsockConnectBin
       nonoPkg
+      pkgs.bun
       pkgs.coreutils
       pkgs.e2fsprogs
       pkgs.git
-      pkgs.nodejs
       pkgs.openssh
       pkgs.socat
     ]
@@ -136,7 +137,6 @@ let
       TEMENOS_WIKI = aiCfg.memory.dataDir;
       TEMENOS_GUEST_IMAGE = builtins.unsafeDiscardStringContext guest.bundle.outPath;
       TEMENOS_GUEST_FLAKE = "path:${inputs.self}";
-      TEMENOS_GUEST_CONTRACT = builtins.unsafeDiscardStringContext guest.contract;
       TEMENOS_VCPU = toString cfg.vcpu;
       TEMENOS_MEM = toString cfg.mem;
     }
@@ -157,8 +157,10 @@ let
       TEMENOS_AGENTS_NOMEM = "${aiCfg.instructions}";
     };
 
+    # By default Bun runs `preload` scripts from the bunfig.toml in the current directory
+    # and reads its .env. Agents can write both, and this runs outside the sandbox.
     text = ''
-      exec node ${./lib}/cli.mjs "$@"
+      exec bun --config=/dev/null --no-env-file ${./lib}/cli.mjs "$@"
     '';
   };
 

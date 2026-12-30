@@ -150,7 +150,7 @@ export function sessionBucket(cwd, home) {
 //   shares: [{ host, guest }] roots mounted in the VM
 //   repo:   writable project root, or null for a scratch session
 //   gitGuards: host paths inside writable repos that host git would execute from
-export function planMounts({ shares, src, wiki, repo, scope, memory, adds = [], gitGuards = [] }) {
+export function planMounts({ shares, src, wiki, repo, scope, memory, fonts = [], adds = [], gitGuards = [] }) {
   const toGuest = (path) => {
     const share = shares.find((s) => isWithin(path, s.host));
     return share ? join(share.guest, relative(share.host, path)) : null;
@@ -162,6 +162,7 @@ export function planMounts({ shares, src, wiki, repo, scope, memory, adds = [], 
     mounts.push({ src: guest, dest: path, mode });
   };
 
+  for (const dir of fonts) if (toGuest(dir)) mount(dir, "ro");
   if (scope === "src" && toGuest(src)) mount(src, "ro");
   if (repo) mount(repo, "rw");
   for (const add of adds) mount(add.path, add.mode);
@@ -365,6 +366,7 @@ const SUBCOMMANDS = new Set([
   "shell",
   "up",
   "stop",
+  "retire",
   "status",
   "prepare",
   "doctor",
@@ -443,6 +445,19 @@ function parseLaunch(argv, asOmp) {
   }
 
   return { command: "run", opts };
+}
+
+// The flags that start a session again with exactly the access it has now. They are all
+// spelled out, so a default or project setting that changes later cannot widen it.
+export function accessFlags({ memory, net, scope, isolated, darwin, add }) {
+  return [
+    `--memory=${memory}`,
+    `--net=${formatNetPolicy(net)}`,
+    `--scope=${scope}`,
+    ...(isolated ? ["--isolated"] : []),
+    ...(darwin ? ["--darwin"] : []),
+    ...add.map(({ path, mode }) => `--add=${path}:${mode}`),
+  ];
 }
 
 export function mergePolicy(base, projectOverrides, cliOverrides) {

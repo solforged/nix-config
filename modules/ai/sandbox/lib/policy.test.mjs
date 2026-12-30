@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  accessFlags,
   classifyCwd,
   DEFAULT_CONFIG,
   deniedOverlap,
@@ -145,6 +146,7 @@ test("mount plan: one writable repo, guarded git config, wiki only with memory",
       shares: [
         { host: "/h/src", guest: "/host/src" },
         { host: "/h/wiki", guest: "/host/wiki" },
+        { host: "/h/Library/Fonts", guest: "/host/fonts" },
       ],
       src: "/h/src",
       wiki: "/h/wiki",
@@ -166,6 +168,10 @@ test("mount plan: one writable repo, guarded git config, wiki only with memory",
     "ro /host/src /h/src",
     "ro /host/wiki /h/wiki",
   ]);
+  assert.deepEqual(plan({ repo: null, memory: "off", gitGuards: [], fonts: ["/h/Library/Fonts", "/unshared"] }), [
+    "ro /host/fonts /h/Library/Fonts",
+    "ro /host/src /h/src",
+  ]);
   assert.throws(() => plan({ adds: [{ path: "/h/Downloads", mode: "ro" }] }), /not shared/);
 });
 
@@ -177,6 +183,21 @@ test("the shared Nix daemon is never a way around a restricted session", () => {
   for (const mix of [[open, llm], [open, off], [llm]]) {
     assert.equal(isHostAllowed(nixEgressPolicy(mix), "api.github.com"), false);
     assert.equal(isHostAllowed(nixEgressPolicy(mix), "cache.nixos.org"), true);
+  }
+});
+
+test("a session started again from its access flags has the same access", () => {
+  const add = [{ path: "/Users/me/src/a b", mode: "rw" }, { path: "/Users/me/notes.md", mode: "ro" }];
+  for (const access of [
+    { memory: "off", net: parseNetPolicy("llm-only"), scope: "cwd", isolated: true, darwin: false, add: [] },
+    { memory: "rw", net: parseNetPolicy("allow:a.com,b.com"), scope: "src", isolated: false, darwin: true, add },
+  ]) {
+    const { opts } = parseCliArgs(["omp", ...accessFlags(access), "--restore", "chat"]);
+    assert.deepEqual(opts.ompArgs, ["--restore", "chat"]);
+    // The strictest and the loosest project settings alike give way to the flags.
+    for (const project of [{ memory: "off", net: parseNetPolicy("off"), scope: "cwd" }, { memory: "rw", net: parseNetPolicy("open") }]) {
+      assert.deepEqual(mergePolicy(DEFAULT_CONFIG, project, opts), { ...access, cow: false });
+    }
   }
 });
 

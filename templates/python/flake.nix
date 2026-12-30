@@ -26,6 +26,13 @@
           env = {
             UV_PYTHON = nixpkgs.lib.getExe pkgs.python3;
             UV_PYTHON_DOWNLOADS = "never";
+          }
+          // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+            # Compiled packages from PyPI expect these from the system.
+            LD_LIBRARY_PATH = nixpkgs.lib.makeLibraryPath [
+              pkgs.stdenv.cc.cc
+              pkgs.zlib
+            ];
           };
 
           shellHook = ''

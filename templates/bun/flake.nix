@@ -21,6 +21,11 @@
             pkgs.oxlint
           ];
 
+          env = nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+            # Native npm packages expect libstdc++ from the system.
+            LD_LIBRARY_PATH = nixpkgs.lib.makeLibraryPath [ pkgs.stdenv.cc.cc ];
+          };
+
           shellHook = ''
             export PATH="$PWD/node_modules/.bin:$PATH"
           '';

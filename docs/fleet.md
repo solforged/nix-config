@@ -144,6 +144,8 @@ After later switches, the running extension loads the new files the next time it
 | `nix-config-tern` | Prebuilt `stencil-hq/tern` release archives (`pkgs/tern.nix`) | Installs `Tern.app` on macOS (`/Applications/Nix Apps`) and `tern` on macOS and Linux |
 | `nix-config-vale` | `lib/vale.nix` | Vale wrapped with the repository's `LLMTics` style bundle |
 
+On hosts with `my.ai.sandbox.enable`, Tern also gets the `temenos` plugin. Its palette command **New sandboxed tab** opens a shell inside the sandbox, in the focused tab's directory. When Tern restarts or reopens a closed tab, sandboxed shells and `omp` chats come back with the memory and network access they had.
+
 Project toolchains stay out of global host packages. New repositories initialize standalone devShells from `templates/{python,node,bun,rust}` via `nix flake init -t nix-config#<template>` and enter them with `direnv`.
 
 ## Routine maintenance

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Guest-side vsock bridge daemon running outside per-session bwrap namespaces.
 // Each session gets its own Unix sockets under /run/temenos/s/<id>/socks/;
-// guestd injects the unforgeable `SESSION <id> <token>\n` preamble before
+// guestd injects the unforgeable `SESSION <id> <token> ack\n` preamble before
 // splicing traffic over AF_VSOCK to the host temenos-daemon.
 
 import { spawn } from "node:child_process";
@@ -12,6 +12,9 @@ import { join } from "node:path";
 const RUN_DIR = process.env.TEMENOS_GUEST_RUN_DIR || "/run/temenos";
 const SOCK_PATH = join(RUN_DIR, "guestd.sock");
 const SOCAT_BIN = process.env.SOCAT_BIN || "socat";
+const ACK = "OK\n";
+const ACK_TIMEOUT_MS = 500;
+const DIAL_ATTEMPTS = 5;
 
 const PORTS = {
   proxy: 3128,
@@ -22,33 +25,49 @@ const PORTS = {
 /** @type {Map<string, { token: string, servers: net.Server[], dir: string }>} */
 const sessions = new Map();
 
-function spliceToVsock(clientSocket, vsockPort, sessionId, token) {
-  const child = spawn(SOCAT_BIN, ["STDIO", `VSOCK-CONNECT:2:${vsockPort}`], {
-    stdio: ["pipe", "pipe", "pipe"],
+// Opens a stream to the host daemon, framed with the session identity outside the sandbox
+// boundary. Resolves once the daemon has answered, or null if it did not: vfkit loses the
+// odd connection when many open at once, by closing it or by never connecting it.
+function dialHost(vsockPort, sessionId, token) {
+  return new Promise((resolve) => {
+    const child = spawn(SOCAT_BIN, ["STDIO", `VSOCK-CONNECT:2:${vsockPort}`], {
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    const settle = (result) => {
+      clearTimeout(timer);
+      child.stdout.off("readable", onReadable);
+      if (!result) child.kill("SIGTERM");
+      resolve(result);
+    };
+    const onReadable = () => {
+      const ack = child.stdout.read(ACK.length);
+      if (ack) settle(ack.toString() === ACK ? child : null);
+    };
+    const timer = setTimeout(() => settle(null), ACK_TIMEOUT_MS);
+    child.on("error", () => settle(null));
+    child.on("close", () => settle(null));
+    child.stdin.on("error", () => {});
+    child.stdout.on("readable", onReadable);
+    child.stdin.write(`SESSION ${sessionId} ${token} ack\n`);
   });
+}
 
-  let closed = false;
-  const cleanup = () => {
-    if (closed) return;
-    closed = true;
+async function spliceToVsock(clientSocket, vsockPort, sessionId, token) {
+  clientSocket.on("error", () => {});
+  let child = null;
+  for (let attempt = 0; !child && attempt < DIAL_ATTEMPTS; attempt++) {
+    if (clientSocket.destroyed) return;
+    child = await dialHost(vsockPort, sessionId, token);
+  }
+  if (!child) {
     clientSocket.destroy();
-    child.kill("SIGTERM");
-  };
-
-  child.on("error", cleanup);
-  child.on("close", () => {
-    if (!closed) {
-      closed = true;
-      clientSocket.end();
-    }
-  });
-  clientSocket.on("error", cleanup);
-  clientSocket.on("close", cleanup);
-  child.stdin.on("error", cleanup);
-  child.stdout.on("error", cleanup);
-
-  // Frame the stream with the session identity outside the sandbox boundary.
-  child.stdin.write(`SESSION ${sessionId} ${token}\n`);
+    return;
+  }
+  child.stdout.on("error", () => clientSocket.destroy());
+  // A client that finished sending may have data still on its way to the host. socat exits
+  // by itself soon after the end of its input.
+  clientSocket.on("close", () => clientSocket.readableEnded || child.kill("SIGTERM"));
+  if (clientSocket.destroyed) child.kill("SIGTERM");
   clientSocket.pipe(child.stdin);
   child.stdout.pipe(clientSocket);
 }

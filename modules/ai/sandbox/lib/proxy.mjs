@@ -5,12 +5,16 @@
 //   2. v.sock_4000 : omp auth-gateway bridge. The host adds the gateway token, and
 //                    the gateway makes the provider call, so no credential enters the VM.
 //                    /temenos-local/ reaches on-device models instead, even with net=off
-//   3. v.sock_4001 : Guest control/status socket (read status + non-escalating net downgrades)
+//   3. v.sock_4001 : Guest control/status socket (read status + non-escalating net downgrades,
+//                    and the session's web servers, see ports.mjs)
 //   4. ctl.sock    : Host-only 0600 control socket (attach, live net flips, list)
 //
 // A session lives exactly as long as the ctl connection its `temenos` wrapper holds.
 // The wrapper hears about every live policy change on that connection, and attaches
 // again if this daemon restarts, so neither side can act on a stale policy.
+//
+// An update restarts this daemon while sessions in older VMs go on, so it has to keep
+// understanding the guest code of the last few versions.
 
 import dns from "node:dns/promises";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -18,6 +22,7 @@ import net from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createLocalLlmManager, parseLocalLlmRoute } from "./local-llm.mjs";
+import { createPortSharer } from "./ports.mjs";
 import {
   formatNetPolicy,
   isBlockedIp,
@@ -28,6 +33,7 @@ import {
 } from "./policy.mjs";
 
 const REQUEST_LINE = /^([A-Z]+)\s+(\S+)\s+(HTTP\/\d\.\d)$/;
+const MAX_CTRL_LINE = 1024 * 1024;
 
 function readSessionFrame(socket, onFramed) {
   let buf = Buffer.alloc(0);
@@ -44,10 +50,12 @@ function readSessionFrame(socket, onFramed) {
     const header = buf.subarray(0, nl).toString("utf8").trim();
     const rest = buf.subarray(nl + 1);
     const parts = header.split(" ");
-    if (parts.length !== 3 || parts[0] !== "SESSION") {
+    if (parts.length < 3 || parts[0] !== "SESSION") {
       socket.destroy();
       return;
     }
+    // Tells the guest that the connection made it here; see dialHost in guestd.mjs.
+    if (parts[3] === "ack") socket.write("OK\n");
     onFramed({ id: parts[1], token: parts[2] }, rest);
   };
   socket.on("data", onData);
@@ -156,6 +164,10 @@ export async function createTemenosDaemon(options = {}) {
       return dns.lookup(host, { all: true, verbatim: true });
     });
   const allowPrivateUpstream = Boolean(options.allowPrivateUpstream);
+  // Sharing one of these while its service is down would hand a session its clients.
+  const portSharer = createPortSharer({
+    reserved: [gatewayPort, Number(process.env.TEMENOS_BROKER_PORT || "8765")],
+  });
 
   const localLlm = createLocalLlmManager({
     museBin: options.museBin ?? process.env.TEMENOS_MUSE_BIN,
@@ -183,6 +195,13 @@ export async function createTemenosDaemon(options = {}) {
   function setNet(session, next) {
     session.net = next;
     session.notify({ event: "net", net: formatNetPolicy(next) });
+    sharePorts(session);
+  }
+
+  // A page open in the browser has the browser's network, so sharing one would be a way
+  // around any policy but "open".
+  function sharePorts(session) {
+    session.web?.link.set(session.net.kind === "open" ? session.web.ports : []);
   }
 
   async function resolveAndValidateHost(policy, host) {
@@ -375,7 +394,8 @@ export async function createTemenosDaemon(options = {}) {
         client.end(`${JSON.stringify({ ok: false, error: "unauthorized" })}\n`);
         return;
       }
-      let buf = rest.toString("utf8");
+      let buf = rest;
+      let web;
       const processLine = (line) => {
         try {
           const req = JSON.parse(line);
@@ -410,6 +430,45 @@ export async function createTemenosDaemon(options = {}) {
             );
             return;
           }
+          if (req.op === "chat") {
+            if (!/^[0-9a-zA-Z][0-9a-zA-Z-]{7,63}$/.test(req.id)) throw new Error("invalid chat id");
+            session.notify({ event: "chat", id: req.id });
+            client.write(`${JSON.stringify({ ok: true })}\n`);
+            return;
+          }
+          if (req.op === "ports") {
+            // This connection can outlast the session, or see it attached again.
+            const live = lookupSession(frame);
+            if (!live) {
+              client.destroy();
+              return;
+            }
+            if (!web) {
+              const link = portSharer.open((event) => {
+                if (!client.destroyed) client.write(`${JSON.stringify(event)}\n`);
+              });
+              web = { link, ports: [] };
+              live.web?.link.set([]);
+              live.web = web;
+              client.on("close", () => {
+                web.ports = [];
+                link.set([]);
+              });
+            }
+            web.ports = Array.isArray(req.ports) ? req.ports : [];
+            if (live.web === web) sharePorts(live);
+            return;
+          }
+          if (req.op === "accept") {
+            // The rest of this connection belongs to the browser's.
+            client.off("data", onData);
+            client.pause();
+            const live = lookupSession(frame);
+            if (live?.web) live.web.link.accept(req.conn, client, buf);
+            else client.destroy();
+            buf = Buffer.alloc(0);
+            return;
+          }
           client.write(`${JSON.stringify({ ok: false, error: "unsupported op" })}\n`);
         } catch (err) {
           client.write(`${JSON.stringify({ ok: false, error: err.message })}\n`);
@@ -417,19 +476,19 @@ export async function createTemenosDaemon(options = {}) {
       };
 
       const drain = () => {
-        let idx;
-        while ((idx = buf.indexOf("\n")) !== -1) {
-          const line = buf.slice(0, idx).trim();
-          buf = buf.slice(idx + 1);
+        for (let idx = buf.indexOf(0x0a); idx !== -1; idx = buf.indexOf(0x0a)) {
+          const line = buf.subarray(0, idx).toString("utf8").trim();
+          buf = buf.subarray(idx + 1);
           if (line) processLine(line);
         }
+        if (buf.length > MAX_CTRL_LINE) client.destroy();
       };
-      drain();
-      client.setEncoding("utf8");
-      client.on("data", (chunk) => {
-        buf += chunk;
+      const onData = (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
         drain();
-      });
+      };
+      client.on("data", onData);
+      drain();
     });
   }
 
@@ -451,6 +510,7 @@ export async function createTemenosDaemon(options = {}) {
         portalDir: req.portalDir || "",
         net: parseNetPolicy(String(req.net)),
         startedAt: sessions.get(req.id)?.startedAt || new Date().toISOString(),
+        web: sessions.get(req.id)?.web,
         notify: lease.notify,
       };
       sessions.set(session.id, session);
@@ -480,6 +540,7 @@ export async function createTemenosDaemon(options = {}) {
           isolated: s.isolated,
           cwd: s.cwd,
           portalDir: s.portalDir,
+          ports: s.web?.link.list() ?? {},
           startedAt: s.startedAt,
         })),
       };
@@ -525,7 +586,9 @@ export async function createTemenosDaemon(options = {}) {
       conn.on("error", () => {});
       conn.on("close", () => {
         for (const [id, session] of lease.sessions) {
-          if (sessions.get(id) === session) sessions.delete(id);
+          if (sessions.get(id) !== session) continue;
+          sessions.delete(id);
+          session.web?.link.set([]);
         }
       });
       conn.on("data", (chunk) => {
@@ -548,6 +611,7 @@ export async function createTemenosDaemon(options = {}) {
   async function close() {
     localLlm.closeAll();
     for (const conn of connections) conn.destroy();
+    await Promise.all([...sessions.values()].map((s) => s.web?.link.set([])));
     await Promise.all(
       servers.map(
         (s) =>

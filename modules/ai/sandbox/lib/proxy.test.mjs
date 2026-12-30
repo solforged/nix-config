@@ -133,6 +133,18 @@ test("net=off closes the gateway too, and the wrapper hears about live changes",
     assert.equal(back.requiresHostConfirm, true);
   }));
 
+test("the wrapper hears which chat a session has open", () =>
+  withDaemon(async ({ daemon }) => {
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    await wrapper.call({ ...ATTACH, net: "open" });
+
+    const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+    assert.equal((await guest.call({ op: "chat", id: "--net=open" })).ok, false);
+    const id = "01a29af8-a549-74ee-968b-c6ec9ca1149a";
+    assert.equal((await guest.call({ op: "chat", id })).ok, true);
+    assert.deepEqual(await wrapper.next(), { event: "chat", id });
+  }));
+
 test("open still refuses private addresses", () =>
   withDaemon(async ({ daemon }) => {
     const wrapper = await openLines(daemon.paths.hostCtl);
@@ -162,6 +174,119 @@ test("a session ends with the wrapper's connection", () =>
     assert.equal(daemon.sessions.size, 0);
   }));
 
+const listenOn = (port, host) =>
+  new Promise((resolve, reject) => {
+    const server = net.createServer((conn) => conn.on("error", () => {}).end("host program"));
+    server.on("error", reject);
+    server.listen({ port, host }, () => resolve(server));
+  });
+const refused = (port) =>
+  new Promise((resolve) => {
+    const conn = net.connect(port, "127.0.0.1");
+    conn.on("connect", () => conn.destroy(resolve(false)));
+    conn.on("error", () => resolve(true));
+  });
+const freed = async (port) => {
+  for (let i = 0; i < 100; i++) {
+    if (await refused(port)) return true;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return false;
+};
+
+test("a session's web port opens on localhost, and carries a connection both ways", () =>
+  withDaemon(async ({ daemon }) => {
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    await wrapper.call({ ...ATTACH, net: "open" });
+    const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+    // 5432, 8085 and 22 are not web ports.
+    assert.deepEqual(await guest.call({ op: "ports", ports: [22, 4931, 5432, 8085, "4932"] }), {
+      event: "ports",
+      ports: { 4931: 4931 },
+    });
+
+    // The session finishes sending and hangs up before the browser starts to read.
+    for (let size = 0; size <= 1_500_000; size += 100_000) {
+      const browser = net.connect(4931, size % 200_000 ? "::1" : "127.0.0.1");
+      browser.write("request");
+      const { event, port, conn } = await guest.next();
+      assert.deepEqual([event, port], ["connect", 4931]);
+      const reply = Buffer.alloc(size, "response ");
+      const carried = net.createConnection(daemon.paths.guestCtrl);
+      carried.write(`${SESSION}${JSON.stringify({ op: "accept", conn })}\nhead `);
+      const request = await new Promise((r) => carried.once("data", r));
+      assert.equal(request.toString(), "request");
+      carried.end(reply);
+      await new Promise((r) => setTimeout(r, 30));
+      const chunks = [];
+      for await (const chunk of browser) chunks.push(chunk);
+      assert.equal(Buffer.concat(chunks).length, "head ".length + size);
+    }
+  }));
+
+test("another session cannot pick up a connection", () =>
+  withDaemon(async ({ daemon }) => {
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    await wrapper.call({ ...ATTACH, net: "open" });
+    await wrapper.call({ ...ATTACH, id: "sess2", token: "tok2", net: "open" });
+    const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+    await guest.call({ op: "ports", ports: [4931] });
+    const other = await openLines(daemon.paths.guestCtrl, "SESSION sess2 tok2\n");
+    await other.call({ op: "ports", ports: [4933] });
+    const browser = net.connect(4931, "127.0.0.1");
+    const { conn } = await guest.next();
+    const stolen = await exchange(
+      daemon.paths.guestCtrl,
+      "SESSION sess2 tok2\n",
+      `${JSON.stringify({ op: "accept", conn })}\nforged`,
+    );
+    assert.equal(stolen, "");
+    browser.destroy();
+  }));
+
+test("a port in use, on any address or by another session, moves to a free one", () =>
+  withDaemon(async ({ daemon }) => {
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    await wrapper.call({ ...ATTACH, net: "open" });
+    await wrapper.call({ ...ATTACH, id: "sess2", token: "tok2", net: "open" });
+    for (const host of ["127.0.0.1", "0.0.0.0", "::1"]) {
+      const program = await listenOn(4931, host);
+      const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+      // 4932 is the session's own, so 4931 cannot move there.
+      const { ports } = await guest.call({ op: "ports", ports: [4931, 4932] });
+      assert.deepEqual(ports, { 4931: 4933, 4932: 4932 }, host);
+      const other = await openLines(daemon.paths.guestCtrl, "SESSION sess2 tok2\n");
+      assert.deepEqual((await other.call({ op: "ports", ports: [4932] })).ports, { 4932: 4934 });
+      await Promise.all([guest.close(), other.close()]);
+      assert.ok((await freed(4932)) && (await freed(4933)) && (await freed(4934)));
+      await new Promise((r) => program.close(r));
+    }
+  }));
+
+test("ports close with the server, the network policy, and the session", () =>
+  withDaemon(async ({ daemon }) => {
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    await wrapper.call({ ...ATTACH, net: "open" });
+    const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+    await guest.call({ op: "ports", ports: [4931] });
+    assert.deepEqual((await guest.call({ op: "ports", ports: [] })).ports, {});
+    assert.ok(await refused(4931));
+
+    await guest.call({ op: "ports", ports: [4931] });
+    const open = net.connect(4931, "127.0.0.1");
+    open.on("error", () => {});
+    await guest.next();
+    const host = await openLines(daemon.paths.hostCtl);
+    await host.call({ op: "set-net", id: "sess1", net: "llm-only" });
+    await new Promise((r) => open.once("close", r));
+    assert.deepEqual((await guest.next()).ports, {});
+    await host.call({ op: "set-net", id: "sess1", net: "open" });
+    assert.deepEqual((await guest.next()).ports, { 4931: 4931 });
+
+    await wrapper.close();
+    assert.ok(await freed(4931));
+    await guest.close();
+  }));
 test("net=off still reaches the on-device model, on its own KV session and allowed paths only", () =>
   withDaemon(async ({ daemon, seen }) => {
     const wrapper = await openLines(daemon.paths.hostCtl);

@@ -1,0 +1,7 @@
+schema = 1
+id = "temenos"
+name = "Sandbox"
+version = "0.1.0"
+description = "Opens tabs inside the temenos sandbox."
+icon = "box"
+window = "window.luau"

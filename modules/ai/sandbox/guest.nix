@@ -8,7 +8,6 @@
   hostIsDarwin,
   vcpu ? 4,
   mem ? 4096,
-  enableBrowser ? false,
   # virtiofs keeps host ownership, so the guest user needs the host user's uid.
   agentUid ? if hostIsDarwin then 501 else 1000,
 }:
@@ -38,6 +37,26 @@ let
         --set-default MEMO_TYPOS_CONFIG ${lib.escapeShellArg "${../../../.typos.toml}"}
     '';
     meta.mainProgram = "memo";
+  };
+
+  # Packages built for ordinary Linux need its libraries, which only uv's own Pythons
+  # find here (through nix-ld). A project's flake brings its own uv and Python.
+  wrappedUv = guestPkgs.symlinkJoin {
+    name = "temenos-uv";
+    paths = [ guestPkgs.uv ];
+    nativeBuildInputs = [ guestPkgs.makeWrapper ];
+    postBuild = ''
+      for bin in uv uvx; do
+        wrapProgram "$out/bin/$bin" --set-default UV_PYTHON_PREFERENCE only-managed
+      done
+    '';
+  };
+
+  # Bun as released, so that nix-ld runs it too: patched for Nix, it cannot load native
+  # npm packages.
+  unpatchedBun = guestPkgs.bun.overrideAttrs {
+    dontAutoPatchelf = true;
+    postPatchelf = "cp -r ${guestPkgs.bun}/share $out/";
   };
 
   guestdPkg = guestPkgs.writeShellApplication {
@@ -81,14 +100,16 @@ let
       guestPkgs.util-linux
     ];
     text = ''
-      mkdir -p /host/{config,portal,sessions,shared-sessions,src,checkouts,wiki,ovnfs-git,ovnfs-bases,work}
+      mkdir -p /host/{config,portal,sessions,shared-sessions,src,checkouts,wiki,ovnfs-git,ovnfs-bases,work,fonts,system-fonts}
       mkdir -p /run/temenos
       chown root:users /run/temenos
       chmod 0755 /run/temenos
       install -d -m 0700 -o agent -g users /run/temenos/s
       # Cache disks outlive images, and images have changed the agent's uid.
       [ "$(stat -c %u /cache)" = "$(id -u agent)" ] || chown -R agent:users /cache
-      install -d -m 0755 -o agent -g users /cache /cache/cargo /cache/uv /cache/bun /cache/npm /cache/xdg
+      install -d -m 0755 -o agent -g users /cache /cache/projects /cache/uv /cache/bun /cache/npm
+      # Build output from before /cache/projects held it.
+      rm -rf /cache/cargo /cache/xdg
 
       mount -t virtiofs -o ro config /host/config
       mount -t virtiofs portal /host/portal
@@ -104,6 +125,9 @@ let
       # and on what exists on the host.
       for tag in shared-sessions src checkouts wiki ovnfs-git ovnfs-bases work; do
         mount -t virtiofs "$tag" "/host/$tag" 2>/dev/null || true
+      done
+      for tag in fonts system-fonts; do
+        mount -t virtiofs -o ro "$tag" "/host/$tag" 2>/dev/null || true
       done
     '';
   };
@@ -154,10 +178,12 @@ let
               mountPoint = "/cache";
               image = "cache.img";
               label = "temenos-cache";
-              size = 16384;
+              size = 131072;
             }
           ];
         };
+        # The host enlarges this disk's file when its size above goes up.
+        fileSystems."/cache".autoResize = true;
 
         boot = {
           kernelModules = [
@@ -206,7 +232,49 @@ let
           hashedPassword = "*"; # no password, but not locked: sshd accepts the key
         };
 
-        programs.zsh.enable = true;
+        # Runs programs built for ordinary Linux, which uv, npm, and bun download.
+        programs.nix-ld.enable = true;
+
+        programs.zsh = {
+          enable = true;
+          # A session's home starts empty, which zsh takes for a new user to set up.
+          shellInit = "zsh-newuser-install() { :; }";
+        };
+
+        # Sessions see the host's own fonts at their usual paths. These stand in for the ones
+        # a Mac or a web page takes for granted; Liberation has the metrics of Arial, Times
+        # New Roman, and Courier New.
+        fonts = {
+          packages = with guestPkgs; [
+            liberation_ttf
+            noto-fonts
+            noto-fonts-cjk-sans
+            noto-fonts-cjk-serif
+            noto-fonts-color-emoji
+          ];
+          fontconfig = {
+            defaultFonts = {
+              sansSerif = [
+                "Liberation Sans"
+                "Noto Sans"
+              ];
+              serif = [
+                "Liberation Serif"
+                "Noto Serif"
+              ];
+              monospace = [ "Liberation Mono" ];
+              emoji = [ "Noto Color Emoji" ];
+            };
+            localConf = ''
+              <?xml version="1.0"?>
+              <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+              <fontconfig>
+                <dir>~/Library/Fonts</dir>
+                <dir>/Library/Fonts</dir>
+              </fontconfig>
+            '';
+          };
+        };
 
         # Enable OpenSSH so NixOS provisions the sshd privilege-separation user,
         # /var/empty, and host keys; disable TCP sshd and serve exclusively over
@@ -245,46 +313,51 @@ let
             ClientAliveCountMax 9
           '';
 
-          systemPackages =
-            with guestPkgs;
-            [
-              bashInteractive
-              bubblewrap
-              cacert
-              coreutils
-              curl
-              diffutils
-              direnv
-              e2fsprogs
-              enterPkg
-              fd
-              file
-              findutils
-              gawk
-              git
-              gnugrep
-              gnused
-              gnutar
-              guestdPkg
-              gzip
-              jq
-              less
-              nix-direnv
-              nodejs
-              ompPkg
-              openssh
-              procps
-              python3
-              ripgrep
-              socat
-              unzip
-              util-linux
-              which
-              wrappedMemo
-              xz
-              zsh
-            ]
-            ++ lib.optional enableBrowser guestPkgs.chromium;
+          systemPackages = with guestPkgs; [
+            bashInteractive
+            bubblewrap
+            cacert
+            chromium
+            coreutils
+            curl
+            diffutils
+            direnv
+            e2fsprogs
+            enterPkg
+            fd
+            file
+            findutils
+            gawk
+            git
+            gnugrep
+            gnused
+            gnutar
+            guestdPkg
+            gzip
+            imagemagick
+            jq
+            less
+            nix-direnv
+            nodejs
+            ompPkg
+            openssh
+            procps
+            python3
+            ripgrep
+            socat
+            unpatchedBun
+            unzip
+            util-linux
+            which
+            wrappedMemo
+            wrappedUv
+            xz
+            zsh
+            # Definitions of the terminals sessions run in: Ghostty, and Tern, which
+            # calls itself xterm-kitty.
+            ghostty.terminfo
+            kitty.terminfo
+          ];
         };
 
         systemd.services = {
@@ -369,8 +442,6 @@ let
 
   cfg = vm.config.microvm;
 
-  # Changes whenever the guest code the host CLI talks to does.
-  contract = builtins.hashString "sha256" (builtins.readFile ./guest.nix + "${./guest}");
   kernelPath =
     if guestSystem == "x86_64-linux" && !hostIsDarwin then
       "${cfg.kernel.dev}/vmlinux"
@@ -402,7 +473,6 @@ let
       vcpu
       mem
       cmdline
-      contract
       ;
     kernel = kernelPath;
     initrd = cfg.initrdPath;
@@ -433,6 +503,5 @@ in
     vm
     bundle
     manifest
-    contract
     ;
 }

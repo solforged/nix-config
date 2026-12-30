@@ -1,14 +1,16 @@
-#!/usr/bin/env node
-// Host CLI and VM orchestrator for temenos.
+#!/usr/bin/env bun
+// Host CLI and VM orchestrator for temenos. Runs on Bun for its built-in pty support.
 // One warm NixOS microVM (vfkit on Darwin, cloud-hypervisor on Linux) serves every
-// session. The host decides what a session may see and writes that down as an ordered
-// mount plan; the guest only applies it. Also: live bring-in (`temenos in`), live
+// session. After an update, new sessions get a new one beside it, and it stops once its
+// last session ends. The host decides what a session may see and writes that down as an
+// ordered mount plan; the guest only applies it. Also: live bring-in (`temenos in`), live
 // network switching (`temenos net`), ephemeral `--isolated` microVMs, and the native
 // `--darwin` (nono) fallback.
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  appendFileSync,
   chmodSync,
   closeSync,
   copyFileSync,
@@ -25,12 +27,18 @@ import {
   statSync,
   symlinkSync,
   truncateSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import net from "node:net";
 import { homedir, platform } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, parse, relative, resolve } from "node:path";
+import { findDependencyDirs } from "./deps.mjs";
+import { escapePath, PasteFilter, pastedPaths } from "./paste.mjs";
+import { WEB_PORTS } from "./ports.mjs";
+import { forgetCommand, resumeCommand, SessionOutput } from "./resume.mjs";
 import {
+  accessFlags,
   classifyCwd,
   DEFAULT_CONFIG,
   deniedOverlap,
@@ -49,6 +57,10 @@ import {
   sessionBucket,
 } from "./policy.mjs";
 
+// Kept out of the environment of everything started from here; see resume.mjs.
+const RESUME_TOKEN = process.stdin.isTTY && process.stdout.isTTY ? process.env.OSC7577_TOKEN : undefined;
+delete process.env.OSC7577_TOKEN;
+
 const HOME = homedir();
 const IS_DARWIN = platform() === "darwin";
 const STATE_DIR = process.env.TEMENOS_STATE_DIR || join(HOME, ".local", "state", "temenos");
@@ -58,17 +70,19 @@ const PORTAL_DIR = join(STATE_DIR, "portal");
 // Transcripts of memory-off and isolated sessions, out of reach of the memo harvest.
 const PRIVATE_SESSIONS_DIR = join(STATE_DIR, "sessions");
 const HOST_SESSIONS_DIR = join(HOME, ".omp", "agent", "sessions");
-const DISKS_DIR = join(STATE_DIR, "disks");
+const VMS_DIR = join(STATE_DIR, "vms");
+const DISKS = ["nix-rw.img", "cache.img"];
 const GUEST_LINK = join(STATE_DIR, "guest");
-// The image this CLI was built with, the flake source that builds it, and a digest of
-// the guest code that has to agree with this CLI.
+// The image this CLI was built with, and the flake source that builds it.
 const GUEST_IMAGE = process.env.TEMENOS_GUEST_IMAGE || "";
 const GUEST_FLAKE = process.env.TEMENOS_GUEST_FLAKE || "";
-const GUEST_CONTRACT = process.env.TEMENOS_GUEST_CONTRACT || "";
 const SRC = join(HOME, "src");
 const CHECKOUTS = join(HOME, "checkouts");
 const OVNFS_STATE = join(HOME, ".local", "state", "ovnfs");
 const WIKI = process.env.TEMENOS_WIKI || join(HOME, "wiki");
+// The user's installed fonts. Those of macOS itself are not licensed for use elsewhere.
+const USER_FONTS = IS_DARWIN ? join(HOME, "Library", "Fonts") : join(HOME, ".local", "share", "fonts");
+const SYSTEM_FONTS = "/Library/Fonts";
 // Never shared, whatever directory a session starts in or asks to bring in.
 const DENIED = [
   ...(process.env.TEMENOS_DENIED || "").split(":").filter(Boolean),
@@ -95,6 +109,18 @@ const GATEWAY_PORT = Number(process.env.TEMENOS_GATEWAY_PORT || "8766");
 const VM_VCPU = Number(process.env.TEMENOS_VCPU || "0");
 const VM_MEM = Number(process.env.TEMENOS_MEM || "0");
 const RELOAD_EXIT_CODE = 42;
+// Where a session finds the model gateway on its own localhost. Not a port in WEB_PORTS,
+// which projects use themselves.
+const SESSION_GATEWAY_PORT = 8766;
+const SANDBOX_NOTE = `
+# Sandbox
+
+This session runs in a sandbox on the user's machine. While its network policy is "open", a web server listening on one of these ports opens in the user's browser at the same localhost address: ${WEB_PORTS}. Use one of them for anything the user should see, and give them the plain link. Other ports stay inside the sandbox. If the port is already in use on the user's machine, you are told which one replaces it there.
+
+Installed dependencies are separate here: each \`node_modules\` and \`.venv\` in the project is the sandbox's own Linux copy, kept between sessions, and the user's machine has its own that you cannot see. A new copy starts empty, so run the project's install command (\`bun install\`, \`npm ci\`, \`uv sync\`) when something is missing. These directories are mount points: empty one with \`find node_modules -mindepth 1 -delete\`, because removing the directory itself fails. When you change which dependencies a project uses, tell the user to run the install on their machine too. Cargo builds into \`$CARGO_TARGET_DIR\`, not \`target\`.
+
+The user's installed fonts are at ${USER_FONTS}${IS_DARWIN ? ` and ${SYSTEM_FONTS}` : ""}, read-only, and the browser here uses them. Many are licensed to the user alone: check a font's license before you copy its file into a project. The fonts that come with the operating system are missing, so text set in those looks different in your screenshots than in the user's browser.
+`;
 
 function die(msg, code = 1) {
   console.error(`temenos: ${msg}`);
@@ -134,7 +160,7 @@ function rpcHostCtl(payload) {
 // Registers a session with the daemon for as long as this process holds the
 // connection. `session.net` follows live changes, and a restarted daemon gets the
 // session back with its current policy.
-function leaseSession(session) {
+function leaseSession(session, onChange) {
   let conn;
   let released = false;
 
@@ -157,6 +183,10 @@ function leaseSession(session) {
           buf = buf.slice(idx + 1);
           if (msg.event === "net") {
             session.net = parseNetPolicy(msg.net);
+            onChange();
+          } else if (msg.event === "chat") {
+            session.chat = msg.id;
+            onChange();
           } else if (msg.ok) {
             attached = true;
             res();
@@ -352,6 +382,7 @@ function writeSessionConfig(dir, { memory, providers }) {
 
   const instructions = memory === "off" ? AGENTS_NOMEM : AGENTS_FULL;
   if (instructions) copyDereferenced(instructions, join(agentDir, "AGENTS.md"));
+  appendFileSync(join(agentDir, "AGENTS.md"), SANDBOX_NOTE);
 
   // An explicit empty mcp.json keeps the host's fnox secret broker out of the guest.
   writeFileSync(join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: {} }));
@@ -362,7 +393,11 @@ function writeSessionConfig(dir, { memory, providers }) {
       providers: Object.fromEntries(
         providers.map((id) => [
           id,
-          { baseUrl: "http://127.0.0.1:4000", transport: "pi-native", apiKey: "temenos-session" },
+          {
+            baseUrl: `http://127.0.0.1:${SESSION_GATEWAY_PORT}`,
+            transport: "pi-native",
+            apiKey: "temenos-session",
+          },
         ]),
       ),
     }),
@@ -409,11 +444,13 @@ function ensureGuestImage() {
   if (!guestImageIsCurrent()) {
     mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
     console.error("temenos: building the sandbox image for this configuration (a minute or two)...");
-    try {
-      execFileSync("nix", ["build", "--out-link", GUEST_LINK, `${GUEST_FLAKE}#temenos-guest`], {
+    const build = () =>
+      spawnSync("nix", ["build", "--out-link", GUEST_LINK, `${GUEST_FLAKE}#temenos-guest`], {
         stdio: "inherit",
-      });
-    } catch {
+      }).status === 0;
+    // A Linux builder that runs out of disk cleans up during the build, which can delete
+    // what the build is reading. The second try has the space.
+    if (!build() && !build()) {
       die(
         IS_DARWIN
           ? "could not build the sandbox image. After a first switch the Linux builder needs a moment; try again, or use omp-host"
@@ -425,12 +462,17 @@ function ensureGuestImage() {
   return { ...JSON.parse(readFileSync(join(image, "manifest.json"), "utf8")), image };
 }
 
+// Disk files are sparse: they take up only what the guest has written.
 function ensureExt4Disk(path, label, sizeMb) {
-  if (existsSync(path)) return;
-  mkdirSync(DISKS_DIR, { recursive: true, mode: 0o700 });
+  const size = sizeMb * 1024 * 1024;
+  if (existsSync(path)) {
+    // The guest grows the filesystem to match when it boots.
+    if (statSync(path).size < size) truncateSync(path, size);
+    return;
+  }
   const fd = openSync(path, "w");
   closeSync(fd);
-  truncateSync(path, sizeMb * 1024 * 1024);
+  truncateSync(path, size);
   execFileSync(MKFS_EXT4_BIN, ["-q", "-F", "-L", label, path], { stdio: "ignore" });
 }
 
@@ -471,12 +513,10 @@ function buildSshBaseArgs(runDir, privKey, { interactive = false } = {}) {
   return args;
 }
 
-function probeSsh(runDir, privKey) {
+// Whether a command succeeds in a VM, outside of any session.
+function guestRuns(runDir, privKey, command, timeout) {
   try {
-    execFileSync(SSH_BIN, [...buildSshBaseArgs(runDir, privKey), "true"], {
-      stdio: "ignore",
-      timeout: 2000,
-    });
+    execFileSync(SSH_BIN, [...buildSshBaseArgs(runDir, privKey), ...command], { stdio: "ignore", timeout });
     return true;
   } catch {
     return false;
@@ -520,8 +560,7 @@ async function bootMicroVm({ manifest, runDir, portalDir, shares, nixDisk, cache
   const kernel = join(manifest.image, "kernel");
   const initrd = join(manifest.image, "initrd");
   const logPath = join(runDir, "vm.log");
-  const { image, contract } = manifest;
-  writeFileSync(join(runDir, "vm.json"), JSON.stringify({ image, contract }));
+  writeFileSync(join(runDir, "vm.json"), JSON.stringify({ image: manifest.image }));
   const vmmLogFd = openSync(join(runDir, "vmm.log"), "a");
 
   if (IS_DARWIN) {
@@ -650,7 +689,7 @@ async function startAndWaitVm({
   );
   for (let attempt = 1; attempt <= 3; attempt++) {
     await bootMicroVm({ manifest, runDir, portalDir, shares, nixDisk, cacheDisk, isolated });
-    if (await waitUntil(() => !vmPid(runDir) || probeSsh(runDir, privKey), 30000, 200)) {
+    if (await waitUntil(() => !vmPid(runDir) || guestRuns(runDir, privKey, ["true"], 2000), 30000, 200)) {
       if (vmPid(runDir)) return;
       // It exited. A VM that just stopped can hold its disks for a moment, so try again.
       await stopVmInDir(runDir);
@@ -678,6 +717,7 @@ async function withHostLock(run) {
     }
   }
   try {
+    adoptOldLayout();
     return await run();
   } finally {
     rmSync(lock, { force: true });
@@ -689,54 +729,103 @@ function warmShares() {
     { tag: "src", dir: SRC, guest: "/host/src" },
     { tag: "checkouts", dir: CHECKOUTS, guest: "/host/checkouts" },
     { tag: "wiki", dir: WIKI, guest: "/host/wiki" },
+    { tag: "fonts", dir: USER_FONTS, guest: "/host/fonts" },
+    { tag: "system-fonts", dir: SYSTEM_FONTS, guest: "/host/system-fonts" },
     { tag: "ovnfs-git", dir: join(OVNFS_STATE, "git"), guest: "/host/ovnfs-git" },
     { tag: "ovnfs-bases", dir: join(OVNFS_STATE, "bases"), guest: "/host/ovnfs-bases" },
   ].filter((share) => existsSync(share.dir));
 }
 
-// Whether any session is running in the warm VM. Asks the VM, because a daemon that has
-// just restarted does not know its sessions yet.
-function guestIsBusy(privKey) {
-  try {
-    execFileSync(SSH_BIN, [...buildSshBaseArgs(RUN_DIR, privKey), "pgrep", "-x", "bwrap"], {
-      stdio: "ignore",
-      timeout: 10000,
-    });
-    return true;
-  } catch {
-    return false;
+// A warm VM's files and disks, in a directory named after its image.
+const vmDirOf = (image) => join(VMS_DIR, basename(image).slice(0, 12));
+
+// The last used one comes first: every launch marks the VM it joins.
+function warmVmDirs() {
+  if (!existsSync(VMS_DIR)) return [];
+  const usedAt = (dir) => statSync(join(dir, "vm.json"), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  return readdirSync(VMS_DIR)
+    .map((name) => join(VMS_DIR, name))
+    .sort((a, b) => usedAt(b) - usedAt(a));
+}
+
+// Before VMs had directories, the only one kept its files among the daemon's and its disks
+// in `disks`. Moving them does not disturb it. This and the check for `adopted` in
+// vmIsBusy can go once every host has switched past it.
+function adoptOldLayout() {
+  const oldDisks = join(STATE_DIR, "disks");
+  if (!existsSync(oldDisks)) return;
+  const record = join(RUN_DIR, "vm.json");
+  const dir = vmDirOf(existsSync(record) ? JSON.parse(readFileSync(record, "utf8")).image : "old");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const vmFiles = ["vm.json", "vm.pid", "vm.log", "vmm.log", "helpers.pids", "v.sock", "v.sock_ssh", "vfkit.sock"];
+  for (const [from, names] of [
+    [oldDisks, DISKS],
+    [RUN_DIR, vmFiles],
+  ]) {
+    for (const name of names) if (existsSync(join(from, name))) renameSync(join(from, name), join(dir, name));
+  }
+  // Open sessions of the old CLI connect here again when they reload.
+  for (const name of ["v.sock", "v.sock_ssh"]) {
+    if (existsSync(join(dir, name))) symlinkSync(join(dir, name), join(RUN_DIR, name));
+  }
+  writeFileSync(join(dir, "adopted"), "");
+  rmSync(oldDisks, { recursive: true });
+}
+
+// Each session keeps a file with its process id in its VM's directory. An agent can outlive
+// that process for a while, but nobody is using it any more. Sessions of the old CLI left
+// no file, so an adopted VM has to be asked.
+function vmIsBusy(dir, privKey) {
+  const markers = join(dir, "sessions");
+  return (
+    (existsSync(markers) && readdirSync(markers).some((id) => pidAlive(readPid(join(markers, id))))) ||
+    (existsSync(join(dir, "adopted")) && guestRuns(dir, privKey, ["pgrep", "-x", "bwrap"], 10000))
+  );
+}
+
+// Starts a new VM off with everything the last one downloaded and built. An idle one hands
+// over its disks. One with open sessions keeps them, and the new VM gets a clone, which is
+// like a disk after a power cut: `sync` first, so that finished files are whole.
+async function inheritDisks(from, to, privKey) {
+  const busy = vmPid(from) && vmIsBusy(from, privKey);
+  if (busy) {
+    console.error("temenos: the sandbox was updated; open sessions keep the old one until they end");
+    guestRuns(from, privKey, ["sync"], 30000);
+  } else {
+    await stopVmInDir(from);
+  }
+  for (const name of DISKS) {
+    const disk = join(from, name);
+    if (!existsSync(disk)) continue;
+    if (busy) clonePath(disk, join(to, name));
+    else renameSync(disk, join(to, name));
   }
 }
 
-// How the warm VM relates to this CLI's image:
-//   absent       - not running
-//   current      - running that image
-//   idle         - running another one, with no sessions
-//   busy         - running another one with sessions, and able to take more
-//   incompatible - running another one with sessions, and its guest code differs
-function warmVmState(privKey) {
-  // Launches hold the host lock until SSH answers, so a running VM is a ready one.
-  if (!vmPid(RUN_DIR)) return "absent";
-  const record = join(RUN_DIR, "vm.json");
-  const booted = existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : {};
-  if (booted.image === GUEST_IMAGE) return "current";
-  if (!guestIsBusy(privKey)) return "idle";
-  return booted.contract === GUEST_CONTRACT ? "busy" : "incompatible";
+function linkDaemonSockets(runDir) {
+  for (const sock of ["v.sock_3128", "v.sock_4000", "v.sock_4001"]) {
+    rmSync(join(runDir, sock), { force: true });
+    symlinkSync(join(RUN_DIR, sock), join(runDir, sock));
+  }
 }
 
-async function bootWarmVm(manifest, privKey) {
-  await stopVmInDir();
-  const nixDisk = join(DISKS_DIR, "nix-rw.img");
-  const cacheDisk = join(DISKS_DIR, "cache.img");
+async function bootWarmVm(dir, privKey) {
+  const manifest = ensureGuestImage();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  await stopVmInDir(dir);
+  const [nixDisk, cacheDisk] = DISKS.map((name) => join(dir, name));
+  const last = warmVmDirs().find((other) => other !== dir);
+  if (last && !existsSync(cacheDisk)) await inheritDisks(last, dir, privKey);
   ensureExt4Disk(nixDisk, "nix-rw", IS_DARWIN ? 16384 : 4096);
-  ensureExt4Disk(cacheDisk, "temenos-cache", 16384);
-  for (const dir of [PORTAL_DIR, PRIVATE_SESSIONS_DIR, HOST_SESSIONS_DIR]) {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  ensureExt4Disk(cacheDisk, "temenos-cache", 131072);
+  linkDaemonSockets(dir);
+  for (const shared of [PORTAL_DIR, PRIVATE_SESSIONS_DIR, HOST_SESSIONS_DIR]) {
+    mkdirSync(shared, { recursive: true, mode: 0o700 });
   }
 
   await startAndWaitVm({
     manifest,
-    runDir: RUN_DIR,
+    runDir: dir,
     portalDir: PORTAL_DIR,
     shares: [
       { tag: "config", dir: CONFIG_DIR },
@@ -752,35 +841,61 @@ async function bootWarmVm(manifest, privKey) {
   });
 }
 
+// Removes every warm VM but the last used one, unless it still has sessions.
+async function retireOldVms(privKey) {
+  for (const dir of warmVmDirs().slice(1)) {
+    if (vmPid(dir) && vmIsBusy(dir, privKey)) continue;
+    await stopVmInDir(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Leaves the VM of this CLI's image running, and returns its directory.
+async function ensureWarmVm(privKey) {
+  const dir = vmDirOf(GUEST_IMAGE);
+  // Launches hold the host lock until SSH answers, so a running VM is a ready one.
+  if (!vmPid(dir)) await bootWarmVm(dir, privKey);
+  const now = new Date();
+  utimesSync(join(dir, "vm.json"), now, now);
+  await retireOldVms(privKey);
+  return dir;
+}
+
 // Everything sessions share on the host. One launch at a time: racing launches would
-// otherwise write different keys, or boot two VMs on the same disk images.
-function ensureHost({ warmVm }) {
+// otherwise write different keys, or boot two VMs on the same disk images. A session that
+// joins the warm VM is marked there before anything else can find that VM idle.
+function ensureHost({ warmVm, sessionId }) {
   return withHostLock(async () => {
     const privKey = ensureSshKey();
     ensureNixToken(CONFIG_DIR);
     const [providers] = await Promise.all([ensureGateway(), ensureDaemon()]);
     if (!warmVm) return { manifest: ensureGuestImage(), privKey, providers };
 
-    const state = warmVmState(privKey);
-    if (state === "incompatible") {
-      die("the sandbox was updated, but open sessions still use the old one; close them, then start this again");
+    const runDir = await ensureWarmVm(privKey);
+    if (sessionId) {
+      mkdirSync(join(runDir, "sessions"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(runDir, "sessions", sessionId), `${process.pid}\n`);
     }
-    if (state === "busy") {
-      console.error("temenos: an updated sandbox image takes over once the open sessions are closed");
-    } else if (state !== "current") {
-      await bootWarmVm(ensureGuestImage(), privKey);
-    }
-    return { privKey, providers };
+    return { runDir, privKey, providers };
   });
 }
 
-// Runs in the background after a switch, so the next launch finds the image built.
+// Lets go of a session's VM. If a newer one has taken over, a process that outlives this
+// one stops it, because stopping takes a while and the terminal may be closing.
+function leaveWarmVm(runDir, sessionId) {
+  rmSync(join(runDir, "sessions", sessionId), { force: true });
+  if (warmVmDirs()[0] === runDir) return;
+  spawnHelper("retire", process.execPath, [...process.execArgv, process.argv[1], "retire"]);
+}
+
+// Runs in the background after a switch, so the next launch finds the image built, and a
+// VM running if there was one before.
 async function prepareImage() {
-  const manifest = ensureGuestImage(); // Outside the lock: launches must not wait for it.
+  ensureGuestImage(); // Outside the lock: launches must not wait for it.
   await withHostLock(async () => {
     const privKey = ensureSshKey();
     ensureNixToken(CONFIG_DIR);
-    if (warmVmState(privKey) === "idle") await bootWarmVm(manifest, privKey);
+    if (warmVmDirs().some((dir) => vmPid(dir))) await ensureWarmVm(privKey);
   });
 }
 
@@ -796,7 +911,7 @@ function stopPidFile(file) {
   rmSync(file, { force: true });
 }
 
-async function stopVmInDir(runDir = RUN_DIR) {
+async function stopVmInDir(runDir) {
   const pid = vmPid(runDir);
   if (pid) {
     process.kill(pid, "SIGTERM");
@@ -899,37 +1014,40 @@ function ovnfsCheckout(repo) {
 
 function resolveBringIn(rawPath) {
   const path = expandHome(rawPath);
-  if (!existsSync(path)) die(`path does not exist: ${path}`);
+  if (!existsSync(path)) throw new Error(`path does not exist: ${path}`);
   const real = realpathSync(path);
-  const exposes = deniedOverlap(real, DENIED);
-  if (exposes) die(`${rawPath} would expose ${exposes}, which never enters the sandbox`);
+  // Both names count: home-manager links files like ~/.ssh/config into the Nix store.
+  const exposes = deniedOverlap(path, DENIED) ?? deniedOverlap(real, DENIED);
+  if (exposes) throw new Error(`${rawPath} would expose ${exposes}, which never enters the sandbox`);
   return real;
 }
 
 function clonePath(src, dest) {
   if (!IS_DARWIN) {
-    execFileSync("cp", ["--reflink=auto", "-a", src, dest]);
+    execFileSync("cp", ["--reflink=auto", "-a", src, dest], { stdio: "pipe" });
     return;
   }
   try {
     execFileSync("/bin/cp", ["-c", "-R", src, dest], { stdio: "ignore" });
   } catch {
     // clonefile(2) cannot cross volumes.
-    execFileSync("/bin/cp", ["-R", "-p", src, dest]);
+    execFileSync("/bin/cp", ["-R", "-p", src, dest], { stdio: "pipe" });
   }
 }
 
 // Copies a host path into a session's /in. The copy is finished out of the guest's reach
-// and then renamed into place, so the guest cannot redirect the write.
+// and then renamed into place, so the guest cannot redirect the write. A name already
+// taken gets a number: the agent may still be using the earlier file.
 function stageIntoPortal(portalDir, sessionId, path) {
-  const name = basename(path);
+  const dir = join(portalDir, sessionId, "in");
+  const { name: stem, ext } = parse(path);
+  let name = basename(path);
+  for (let n = 2; lstatSync(join(dir, name), { throwIfNoEntry: false }); n++) name = `${stem}-${n}${ext}`;
   const staging = join(STATE_DIR, "staging", randomBytes(6).toString("hex"));
   mkdirSync(staging, { recursive: true, mode: 0o700 });
   try {
     clonePath(path, join(staging, name));
-    const dest = join(portalDir, sessionId, "in", name);
-    rmSync(dest, { recursive: true, force: true });
-    renameSync(join(staging, name), dest);
+    renameSync(join(staging, name), join(dir, name));
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
@@ -943,6 +1061,7 @@ function sweepStale(liveIds) {
   for (const [root, keepMs] of [
     [PORTAL_DIR, 7 * day],
     [join(CONFIG_DIR, "sessions"), day],
+    [join(STATE_DIR, "iso"), day],
   ]) {
     if (!existsSync(root)) continue;
     for (const id of readdirSync(root)) {
@@ -976,7 +1095,7 @@ function askHostYesNo(question) {
   }
 }
 
-function runDarwinNono(cwd, policy, ompArgs) {
+function runDarwinNono(cwd, policy, ompArgs, add) {
   const args = ["run", "--allow-cwd"];
   if (NONO_PROFILE && existsSync(NONO_PROFILE)) {
     args.push("--profile", NONO_PROFILE);
@@ -1017,8 +1136,16 @@ function runDarwinNono(cwd, policy, ompArgs) {
   }
 
   args.push("--", OMP_BIN, ...extraOmpArgs, ...ompArgs);
+  if (RESUME_TOKEN) {
+    // Nothing reports which chat is open here, so the latest one comes back.
+    const argv = ["temenos", "omp", ...accessFlags({ ...policy, add }), "--continue"];
+    process.stdout.write(resumeCommand(argv, cwd, RESUME_TOKEN));
+  }
   const child = spawn(NONO_BIN, args, { stdio: "inherit", env });
-  child.on("exit", (code, sig) => process.exit(sig ? 128 : (code ?? 1)));
+  child.on("exit", (code, sig) => {
+    if (RESUME_TOKEN) process.stdout.write(forgetCommand(RESUME_TOKEN));
+    process.exit(sig ? 128 : (code ?? 1));
+  });
 }
 
 // Where a session's transcripts live. Memory-on sessions use the project's normal omp
@@ -1071,9 +1198,7 @@ async function startIsolatedVm({ manifest, sessionId, repo, bucket, privKey }) {
   copyFileSync(`${privKey}.pub`, join(configDir, "authorized_keys"));
   ensureNixToken(configDir);
   // One daemon serves every VM, so `temenos net`, `in`, and `status` see this session too.
-  for (const sock of ["v.sock_3128", "v.sock_4000", "v.sock_4001"]) {
-    symlinkSync(join(RUN_DIR, sock), join(runDir, sock));
-  }
+  linkDaemonSockets(runDir);
   const transcripts = join(PRIVATE_SESSIONS_DIR, bucket);
   mkdirSync(transcripts, { recursive: true, mode: 0o700 });
 
@@ -1099,13 +1224,79 @@ async function startIsolatedVm({ manifest, sessionId, repo, bucket, privKey }) {
   return { runDir, configDir, portalDir, cleanup };
 }
 
-// Arguments like `@notes.md` name host files. Ones the session cannot see are copied in.
-function stageFileArgs(ompArgs, canSee, stage) {
+// Arguments like `@notes.md` name host files.
+function shareFileArgs(ompArgs, share) {
   return ompArgs.map((arg) => {
     const path = arg.startsWith("@") ? expandHome(arg.slice(1)) : "";
-    if (!path || !existsSync(path) || canSee(realpathSync(path))) return arg;
-    return `@${stage(resolveBringIn(path))}`;
+    return path && existsSync(path) ? `@${share(path)}` : arg;
   });
+}
+
+// Copied text that happens to be a path is only text; a dropped or copied file is meant
+// to be shared. Terminals send both alike, but only the text matches the clipboard. Linux
+// has no single clipboard to ask, so there a pasted path always counts as a file.
+function isClipboardText(text) {
+  if (!IS_DARWIN) return false;
+  try {
+    const env = { ...process.env, LC_ALL: "en_US.UTF-8" };
+    return execFileSync("/usr/bin/pbpaste", { encoding: "utf8", env, stdio: "pipe" }).trim() === text.trim();
+  } catch {
+    return false;
+  }
+}
+
+function sharePastedFiles(share) {
+  return (text, { files }) => {
+    const paths = pastedPaths(text, existsSync);
+    if (!paths || (!files && isClipboardText(text))) return null;
+    const shared = paths.map((path) => {
+      try {
+        return escapePath(share(path));
+      } catch (err) {
+        return `[not shared: ${err.stderr?.toString().trim() || err.message}]`;
+      }
+    });
+    return `${shared.join(" ")}${/\s$/.test(text) ? " " : ""}`;
+  };
+}
+
+// Runs a command on its own pty, passing this terminal through `filter` on the way in and
+// `output` on the way out.
+async function relayTerminal(command, filter, output, onSpawn) {
+  const { stdin, stdout } = process;
+  const stty = (...args) => execFileSync("stty", args, { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"] }).trim();
+  const size = () => [stdout.columns || 80, stdout.rows || 24];
+  const [cols, rows] = size();
+  const cooked = stty("-g");
+  // Not setRawMode: that leaves output processing on, which breaks full-screen programs.
+  stty("raw", "-echo");
+  let undecided;
+  let resize;
+  let onInput;
+  try {
+    const child = Bun.spawn(command, {
+      env: process.env,
+      terminal: { cols, rows, name: process.env.TERM, data: (_, chunk) => output.pass(chunk) },
+    });
+    onSpawn(child);
+    resize = () => child.terminal.resize(...size());
+    onInput = (chunk) => {
+      clearTimeout(undecided);
+      child.terminal.write(filter.push(chunk));
+      if (filter.undecided) undecided = setTimeout(() => child.terminal.write(filter.flush()), 10);
+    };
+    stdout.on("resize", resize);
+    stdin.on("data", onInput);
+    stdin.resume();
+    return await child.exited;
+  } finally {
+    clearTimeout(undecided);
+    if (resize) stdout.off("resize", resize);
+    if (onInput) stdin.off("data", onInput);
+    stdin.pause();
+    await new Promise((done) => stdout.write("", done));
+    stty(cooked);
+  }
 }
 
 async function runSession(opts, command = "omp") {
@@ -1119,6 +1310,7 @@ async function runSession(opts, command = "omp") {
   }
   let repo = place.kind === "scratch" ? null : findRepo(cwd, place);
   const policy = loadMergedPolicy(repo, opts);
+  const addFlags = opts.add.map((add) => ({ path: expandHome(add.path), mode: add.mode }));
 
   if (!repo && (policy.cow || policy.isolated || policy.darwin)) {
     die("--cow, --isolated, and --darwin need a project directory; cd into one first");
@@ -1132,7 +1324,7 @@ async function runSession(opts, command = "omp") {
     console.error(`temenos: working in ovnfs checkout ${tag}; bring it back with \`ovnfs land ${tag}\``);
   }
   if (policy.darwin) {
-    runDarwinNono(cwd, policy, opts.ompArgs);
+    runDarwinNono(cwd, policy, opts.ompArgs, addFlags);
     return;
   }
   if (!repo) {
@@ -1148,11 +1340,16 @@ async function runSession(opts, command = "omp") {
     die(`${unwritable.path} can only be copied in, not shared writable; use :ro, or start from ~/src`);
   }
 
-  const { manifest, privKey, providers } = await ensureHost({ warmVm: !isolated });
   const sessionId = randomBytes(6).toString("hex");
+  const { runDir, manifest, privKey, providers } = await ensureHost({ warmVm: !isolated, sessionId });
   const bucket = sessionBucket(cwd, HOME);
 
-  let vm = { runDir: RUN_DIR, configDir: CONFIG_DIR, portalDir: PORTAL_DIR, cleanup() {} };
+  let vm = {
+    runDir,
+    configDir: CONFIG_DIR,
+    portalDir: PORTAL_DIR,
+    cleanup: () => leaveWarmVm(runDir, sessionId),
+  };
   if (isolated) {
     vm = await startIsolatedVm({ manifest, sessionId, repo, bucket, privKey });
   } else {
@@ -1186,12 +1383,45 @@ async function runSession(opts, command = "omp") {
   if (writable.some((dir) => lstatSync(join(dir, ".git"), { throwIfNoEntry: false })?.isFile()) && gitGuards.length < 2) {
     console.error("temenos: this checkout keeps its git data outside the sandbox, so git will not work in it");
   }
-  const lease = leaseSession(session);
+  const output = new SessionOutput(process.stdout);
+  // Has the terminal bring this session back with the access it has at the moment.
+  const reportResume = () => {
+    if (!RESUME_TOKEN) return;
+    const flags = accessFlags({ ...session, add: addFlags });
+    if (command === "shell") {
+      output.insert(resumeCommand(["temenos", "shell", ...flags], cwd, RESUME_TOKEN));
+    } else if (session.chat) {
+      const argv = ["temenos", "omp", ...flags, "--restore", session.chat];
+      output.insert(resumeCommand(argv, cwd, RESUME_TOKEN));
+    }
+  };
+  const lease = leaseSession(session, reportResume);
   const configDir = join(vm.configDir, "sessions", sessionId);
   const mountsFor = (memory) =>
-    planMounts({ shares, src: SRC, wiki: WIKI, repo, scope: policy.scope, memory, adds: mounted, gitGuards });
-  const visible = mountsFor(session.memory);
-  let ompArgs = stageFileArgs(opts.ompArgs, (path) => visible.some((m) => isWithin(path, m.dest)), stage);
+    planMounts({
+      shares,
+      src: SRC,
+      wiki: WIKI,
+      repo,
+      scope: policy.scope,
+      memory,
+      fonts: [USER_FONTS, SYSTEM_FONTS],
+      adds: mounted,
+      gitGuards,
+    });
+  // The projects this session can change, each with its own Linux dependencies.
+  const projectsIn = (mounts) =>
+    writable.map((dir) => ({
+      src: mounts.find((m) => m.dest === dir).src,
+      dest: dir,
+      deps: findDependencyDirs(dir),
+    }));
+  // Where the session finds a host file: in place if it can see it, else as a copy.
+  const share = (path) => {
+    const real = resolveBringIn(path);
+    return mountsFor(session.memory).some((m) => isWithin(real, m.dest)) ? real : stage(real);
+  };
+  let ompArgs = shareFileArgs(opts.ompArgs, share);
   let exitCode = 0;
   const terminal = process.stdin.isTTY && process.stdout.isTTY;
   // With only the output redirected, omp would see the keyboard as piped input and wait
@@ -1209,10 +1439,13 @@ async function runSession(opts, command = "omp") {
 
   try {
     await lease.connect();
+    reportResume();
     for (;;) {
       const transcripts = transcriptPlan(bucket, session.memory, isolated);
       mkdirSync(transcripts.host, { recursive: true, mode: 0o700 });
       writeSessionConfig(configDir, { memory: session.memory, providers });
+      const mounts = mountsFor(session.memory);
+      const projects = projectsIn(mounts);
       writeFileSync(
         join(configDir, "spec.json"),
         JSON.stringify({
@@ -1221,12 +1454,14 @@ async function runSession(opts, command = "omp") {
           command,
           home: HOME,
           cwd,
-          cacheKey: `${bucket}${session.memory === "off" ? "-private" : ""}`,
+          cacheKey: repo ? projects[0].src : cwd,
+          projects,
           scope: isolated ? "isolated" : policy.scope,
           memory: session.memory,
           memoryDir: WIKI,
           net: formatNetPolicy(session.net),
-          mounts: mountsFor(session.memory),
+          gatewayPort: SESSION_GATEWAY_PORT,
+          mounts,
           transcripts: transcripts.mount,
           ompArgs,
           overlay: !isOmpSubcommand(ompArgs),
@@ -1239,10 +1474,17 @@ async function runSession(opts, command = "omp") {
         "temenos-enter",
         sessionId,
       ];
-      exitCode = await new Promise((res) => {
-        ssh = spawn(SSH_BIN, sshArgs, { stdio: [stdin, "inherit", "inherit"] });
-        ssh.on("exit", (code, sig) => res(sig ? 128 : (code ?? 1)));
-      });
+      if (terminal) {
+        const filter = new PasteFilter(sharePastedFiles(share));
+        exitCode = await relayTerminal([SSH_BIN, ...sshArgs], filter, output, (child) => {
+          ssh = child;
+        });
+      } else {
+        exitCode = await new Promise((res) => {
+          ssh = spawn(SSH_BIN, sshArgs, { stdio: [stdin, "inherit", "inherit"] });
+          ssh.on("exit", (code, sig) => res(sig ? 128 : (code ?? 1)));
+        });
+      }
 
       const reload =
         exitCode === RELOAD_EXIT_CODE ? takeReloadRequest(join(portal, "ctl", "reload.json")) : null;
@@ -1268,10 +1510,14 @@ async function runSession(opts, command = "omp") {
         if (allowed) session.net = reload.net;
       }
       lease.update();
-      ompArgs = reload.resumeId ? ["--resume", reload.resumeId] : ["--continue"];
+      reportResume();
+      ompArgs = reload.resumeId ? ["--resume", reload.resumeId] : [];
     }
   } finally {
     lease.release();
+    // After a closed tab the report stays, so that reopening the tab brings this back.
+    if (RESUME_TOKEN && !interrupted) output.insert(forgetCommand(RESUME_TOKEN));
+    output.flush();
     rmSync(configDir, { recursive: true, force: true });
     await vm.cleanup();
     if (exitCode === 255 && !interrupted) {
@@ -1323,14 +1569,15 @@ async function cmdNet(args) {
 }
 
 async function cmdStatus() {
-  const pid = vmPid(RUN_DIR);
+  const [warm, ...older] = warmVmDirs().map(vmPid);
   const daemon = await rpcHostCtl({ op: "list" }).catch(() => null);
   const gatewayUp = await isPortOpen(GATEWAY_PORT);
 
   console.log(`guest image : ${guestImageIsCurrent() ? "current" : "out of date (the next launch builds it)"}`);
   console.log(`llm gateway : ${gatewayUp ? `up (127.0.0.1:${GATEWAY_PORT})` : "stopped"}`);
   console.log(`host daemon : ${daemon?.ok ? "up" : "stopped"}`);
-  console.log(`warm vm     : ${pid ? `up (pid ${pid})` : "stopped"}`);
+  console.log(`warm vm     : ${warm ? `up (pid ${warm})` : "stopped"}`);
+  for (const pid of older) if (pid) console.log(`older vm    : up (pid ${pid}), stops after its last session`);
 
   const sessions = daemon?.sessions || [];
   if (sessions.length === 0) {
@@ -1339,6 +1586,9 @@ async function cmdStatus() {
     console.log("sessions    :");
     for (const s of sessions) {
       console.log(`  - ${s.id}  mem=${s.memory}  net=${s.net}  scope=${s.scope}  cwd=${s.cwd}`);
+      for (const [port, hostPort] of Object.entries(s.ports ?? {})) {
+        console.log(`      http://localhost:${hostPort}${Number(port) === hostPort ? "" : `  (port ${port} in the session)`}`);
+      }
     }
   }
 }
@@ -1366,7 +1616,11 @@ Flags:
   --isolated               Boot a dedicated ephemeral microVM mounting ONLY this directory
   --darwin                 Run native macOS omp under nono (for Darwin-only builds)
 
+Web servers a session starts open in your browser at the same localhost address, while its
+network policy is "open". Ports: ${WEB_PORTS}.
+
 Inside omp:
+  Drop or paste a file     Share it: a copy goes to /in unless the session already sees it
   Ctrl+Alt+M               Toggle memory (rw <-> off) with host-confirmed escalation
   Ctrl+Alt+N               Cycle network policy (open -> llm-only -> off -> open)`);
 }
@@ -1385,8 +1639,12 @@ async function main() {
     case "prepare":
       await prepareImage();
       return;
+    case "retire":
+      await withHostLock(() => retireOldVms(ensureSshKey()));
+      return;
     case "stop": {
-      await stopVmInDir();
+      adoptOldLayout();
+      for (const dir of warmVmDirs()) await stopVmInDir(dir);
       stopPidFile(join(RUN_DIR, "daemon.pid"));
       console.log("temenos: stopped");
       return;

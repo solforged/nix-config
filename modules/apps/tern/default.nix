@@ -81,7 +81,9 @@ in
                   }) themeFiles
                 )
               )
-;
+              // lib.optionalAttrs config.my.ai.sandbox.enable {
+                "${configDir}/plugins/temenos".source = ./temenos;
+              };
 
             activation.ternSettings = mkMutableConfig {
               path = "${configDir}/settings.json";
