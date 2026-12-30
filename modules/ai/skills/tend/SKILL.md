@@ -17,7 +17,7 @@ Review `status: draft` pages (from nightly compilation or `/study`), recent `dai
 ## Review, distill, and promote
 
 1. Review `status: draft` pages created or updated by `agent/compile` or `agent/study`: verify or resolve any `[unverified]` citation markers, tighten prose, fix relative links, merge duplicates, prune low-value drafts, and propose promoting verified pages to `status: stable`.
-2. When promoting or verifying a page, stamp `status: stable`, `verified_at` (RFC 3339), `verified_by: human:sol`, `trust: human-reviewed`, and `updated_at` (matching `verified_at` so verification stays current).
+2. When promoting or verifying a page, stamp `status: stable`, add `{ by: "human:sol", at: <RFC 3339 time> }` to the `verified` list, and set `updated_at` to the same time so verification stays current. Never write a trust level: OKF works it out from `verified` and `generated.at`.
 3. Check `log.md` for suggested updates to `status: stable` pages (which the background compiler never overwrites) and apply approved edits carefully.
 4. Refresh `now.md` with current focus and active threads, advancing `stale_after` by 7-14 days in `YYYY-MM-DD` or RFC 3339 format. Keep `now.md` brief enough for thin session startup.
 5. Review the facts Hermes learned from chats. List them with a proposed verdict for each (accept, reword, or forget), and wait for the user's answer. `nota open <id>` names the chat a fact came from. Write each accepted fact into the section of `user.md` where it fits, merging it with what is already there. Once that edit is saved, retire every accepted or forgotten fact with `nota fact <id> --gone`, so each one lives in a single place.
