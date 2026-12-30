@@ -22,57 +22,58 @@ let
     "insights"
   ];
 
-  markdownFiles =
-    dir:
-    lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".md" name) (builtins.readDir dir);
+  skillLinks = lib.mapAttrs' (
+    name: source:
+    lib.nameValuePair "${agentDir}/skills/${name}" {
+      inherit source;
+      recursive = true;
+    }
+  ) skills;
 
-  commandFiles = markdownFiles ./commands;
-  ruleFiles = markdownFiles ./rules;
+  # Link files individually so locally authored commands and rules can coexist.
+  fileLinks =
+    subdir: dir: suffix:
+    let
+      files = lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix suffix name) (
+        builtins.readDir dir
+      );
+    in
+    lib.mapAttrs' (
+      name: _: lib.nameValuePair "${agentDir}/${subdir}/${name}" { source = dir + "/${name}"; }
+    ) files;
 
   extensionFiles = [
     "nous-portal.ts"
     "pty-pager-guard.ts"
   ]
+  ++ lib.optional (
+    aiCfg.local.glimmer.enable || aiCfg.local.glimmerGguf.enable
+  ) "glimmer-provider.mts"
   ++ lib.optional aiCfg.local.glimmer.enable "muse-glimmer.ts"
   ++ lib.optional aiCfg.local.glimmerGguf.enable "llama-glimmer.ts"
   ++ lib.optional (aiCfg.memory.enable && aiCfg.memory.tool == "memo") "memory-wake.ts"
   ++ lib.optional aiCfg.sandbox.enable "temenos.ts";
 
-  themeDir = "${themeCfg.source}/omp";
-  themeFiles = lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".json" name) (
-    builtins.readDir themeDir
+  extensionLinks = builtins.listToAttrs (
+    map (file: {
+      name = "${agentDir}/extensions/${file}";
+      value.source = ./extensions + "/${file}";
+    }) extensionFiles
   );
 
+  settings = import ./settings.nix {
+    inherit lib;
+    inherit (aiCfg) local;
+  };
   mergeConfig =
     ext:
-    (mkMutableConfig {
-      path = "${configBase}.${ext}";
-      format = "yaml";
-      defaultsFiles = [
-        ./defaults.yml
-        ./presets.yml
-      ];
-      # Remove the old seeded preset too: it would shadow the global role.
-      pruneKeys = [
-        "modelPresets.default.modelRoles.dictation"
-        "modelRoles.dictation"
-        "retry.fallbackChains.dictation"
-        "retry.fallbackChains.muse-inference/glimmer_1_5"
-      ];
-      overridesFiles = lib.optional aiCfg.local.parakeet.enable ../local/speech.yml;
-      overrides = {
-        # Only the session's cache check can turn the microphone on.
-        stt.enabled = false;
-        retry.fallbackChains =
-          lib.optionalAttrs aiCfg.local.glimmer.enable {
-            "muse-inference/glimmer_1_5" = [ ];
-          }
-          // lib.optionalAttrs aiCfg.local.glimmerGguf.enable {
-            "llama-glimmer/glimmer_1_5_uncensored" = [ ];
-          };
-      };
-      mode = "600";
-    }).data;
+    (mkMutableConfig (
+      settings
+      // {
+        path = "${configBase}.${ext}";
+        format = "yaml";
+      }
+    )).data;
 in
 {
   options.my.ai.omp = {
@@ -97,47 +98,23 @@ in
     hm.home = {
       packages = lib.optional (cfg.command != null) cfg.command;
 
-      file =
-        lib.mapAttrs' (
-          name: source:
-          lib.nameValuePair "${agentDir}/skills/${name}" {
-            inherit source;
-            recursive = true;
-          }
-        ) skills
-        // builtins.listToAttrs (
-          map (file: {
-            name = "${agentDir}/extensions/${file}";
-            value.source = ./extensions + "/${file}";
-          }) extensionFiles
-        )
-        // lib.mapAttrs' (
-          name: _type:
-          lib.nameValuePair "${agentDir}/themes/${name}" {
-            source = "${themeDir}/${name}";
-          }
-        ) themeFiles
-        // lib.mapAttrs' (
-          name: _type:
-          lib.nameValuePair "${agentDir}/rules/${name}" {
-            source = ./rules + "/${name}";
-          }
-        ) ruleFiles
-        // lib.mapAttrs' (
-          name: _type:
-          lib.nameValuePair "${agentDir}/commands/${name}" {
-            source = ./commands + "/${name}";
-          }
-        ) commandFiles
-        // lib.optionalAttrs aiCfg.local.parakeet.enable {
+      file = lib.mkMerge [
+        skillLinks
+        extensionLinks
+        (fileLinks "themes" "${themeCfg.source}/omp" ".json")
+        (fileLinks "commands" ./commands ".md")
+        (fileLinks "rules" ./rules ".md")
+
+        (lib.mkIf aiCfg.local.parakeet.enable {
           "${agentDir}/extensions/dictation.ts".source = "${./.}/extensions/dictation.ts";
           "${agentDir}/dictation/draft.mjs".source = ./dictation/draft.mjs;
           "${agentDir}/extensions/parakeet.ts".source = "${../local}/parakeet.ts";
           "${agentDir}/extensions/cache.mjs".source = ../local/cache.mjs;
-        }
-        // lib.optionalAttrs (aiCfg.renderedInstructions != null) {
+        })
+        (lib.mkIf (aiCfg.renderedInstructions != null) {
           "${agentDir}/AGENTS.md".source = aiCfg.renderedInstructions;
-        };
+        })
+      ];
 
       activation = {
         # Preserve /model and preset edits outside the managed local roles.

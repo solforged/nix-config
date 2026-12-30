@@ -68,7 +68,9 @@ let
     map (
       dir:
       let
-        relDir = lib.removePrefix selfPrefix (toString dir);
+        # Attribute names can't carry the flake's store reference. Keep it on
+        # dir itself for importing the interpreter and running the tests.
+        relDir = builtins.unsafeDiscardStringContext (lib.removePrefix selfPrefix (toString dir));
         name = "python-${lib.replaceStrings [ "/" ] [ "-" ] relDir}";
         python = import (dir + "/python.nix") { inherit pkgs; };
       in

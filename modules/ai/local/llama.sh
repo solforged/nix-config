@@ -21,7 +21,7 @@ case ${1:-} in
         shift
         if [[ -z "$model" ]]; then
             echo "Muse Glimmer 1.5 Uncensored GGUF is not downloaded." >&2
-            echo "Run: hf download AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF $LLAMA_FILE" >&2
+            echo "Run: hf download nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF $LLAMA_FILE" >&2
             exit 1
         fi
         exec llama-server \

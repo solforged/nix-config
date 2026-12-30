@@ -4,8 +4,8 @@ let
     cudaSupport = true;
     inherit (pkgs) cudaPackages;
   };
-  repo = "models--AtomicChat--Muse-Glimmer-1.5-30B-Uncensored-GGUF";
-  file = "Muse-Glimmer-1.5-30B-Uncensored-Q8_0.gguf";
+  repo = "models--nokeepai--Muse-Glimmer-1.5-30B-Unbound-GGUF";
+  file = "Muse-Glimmer-1.5-30B-Unbound-Q8_0.gguf";
 in
 pkgs.writeShellApplication {
   name = "nix-config-llama";

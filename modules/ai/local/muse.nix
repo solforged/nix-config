@@ -3,7 +3,7 @@ let
   inherit (pkgs) lib python3;
   inherit (pkgs.stdenv.hostPlatform) system;
   name = "nix-config-muse";
-  version = "0.1.0rc5";
+  version = "0.1.0rc7";
   cuda = system == "x86_64-linux";
   flag = cond: if cond then "1" else "0";
   cudaLibraries = lib.makeLibraryPath [
