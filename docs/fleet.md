@@ -115,6 +115,8 @@ Select **Muse Glimmer 1.5** in `/model`. Each session starts its own loopback se
 
 The main Glimmer conversation has no automatic cloud retry. Other models keep their normal retry policies. Configured helpers such as titles, summaries, and subagents can still send content to cloud providers. This is not an offline session.
 
+For a session where only Glimmer runs, use `og` (Muse Glimmer 1.5) or `ogu` (the Uncensored GGUF). Each starts its preset — `glimmer` or `glimmer-uncensored` — which points every model role, including `tiny` used for session titles, at the one local model (speech stays on the local Phonon model), sets it as `--model` (a preset alone does not switch the main model), and adds `--net=off`, `--github=off`, `--no-memory`, `--offline`, `--no-judge`, and `--no-spotlight`. In a temenos session the guest has no egress at all: the host bridge still serves the on-device model under `net=off`, and no cloud provider is reachable. `og` requires `my.ai.local.glimmer.enable` (hyperion, amarna); `ogu` requires `my.ai.local.glimmerGguf.enable` (amarna only).
+
 ## Keyboard navigation in Brave
 
 `my.periplus` builds the periplus extension with the settings in this repository and loads it into Brave. The defaults are in `src/config.ts` of the [periplus](https://github.com/solforged/periplus) repository. `settings` changes single entries, and null removes one:

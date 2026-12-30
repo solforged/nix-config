@@ -63,6 +63,42 @@ modelPresets:
       vision: stencil/anthropic/claude-opus-5-6:medium
       web: web/parallel
       widget: stencil/anthropic/claude-haiku-5-5:low
+  glimmer:
+    defaultThinkingLevel: high
+    modelRoles:
+      advisor: muse-inference/glimmer_1_5:xhigh
+      commit: muse-inference/glimmer_1_5:medium
+      default: muse-inference/glimmer_1_5:high
+      image: muse-inference/glimmer_1_5
+      judge: muse-inference/glimmer_1_5:low
+      memory: muse-inference/glimmer_1_5:low
+      plan: muse-inference/glimmer_1_5:high
+      slow: muse-inference/glimmer_1_5:xhigh
+      smol: muse-inference/glimmer_1_5:low
+      task: muse-inference/glimmer_1_5:medium
+      tiny: muse-inference/glimmer_1_5:low
+      vision: muse-inference/glimmer_1_5:medium
+      web: muse-inference/glimmer_1_5:low
+      widget: muse-inference/glimmer_1_5:low
+      speech: local/phonon-31m
+  glimmer-uncensored:
+    defaultThinkingLevel: high
+    modelRoles:
+      advisor: llama-glimmer/glimmer_1_5_uncensored:xhigh
+      commit: llama-glimmer/glimmer_1_5_uncensored:medium
+      default: llama-glimmer/glimmer_1_5_uncensored:high
+      image: llama-glimmer/glimmer_1_5_uncensored
+      judge: llama-glimmer/glimmer_1_5_uncensored:low
+      memory: llama-glimmer/glimmer_1_5_uncensored:low
+      plan: llama-glimmer/glimmer_1_5_uncensored:high
+      slow: llama-glimmer/glimmer_1_5_uncensored:xhigh
+      smol: llama-glimmer/glimmer_1_5_uncensored:low
+      task: llama-glimmer/glimmer_1_5_uncensored:medium
+      tiny: llama-glimmer/glimmer_1_5_uncensored:low
+      vision: llama-glimmer/glimmer_1_5_uncensored:medium
+      web: llama-glimmer/glimmer_1_5_uncensored:low
+      widget: llama-glimmer/glimmer_1_5_uncensored:low
+      speech: local/phonon-31m
   default:
     defaultThinkingLevel: high
     modelRoles:
