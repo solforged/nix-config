@@ -640,7 +640,8 @@
         "nota": "nota",
         "omp": "omp",
         "periplus": "periplus",
-        "solforge-theme": "solforge-theme"
+        "solforge-theme": "solforge-theme",
+        "titulus": "titulus"
       }
     },
     "rust-overlay": {
@@ -708,6 +709,26 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "titulus": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798673467,
+        "narHash": "sha256-KdmjxVmXW4HzWVQYgC5dOLuSu3nbyTZKUUba6cLDc1Q=",
+        "owner": "solforged",
+        "repo": "titulus",
+        "rev": "f0ffdb434a79f6ec4ff9cfb44831c5c36dee8909",
+        "type": "github"
+      },
+      "original": {
+        "owner": "solforged",
+        "repo": "titulus",
         "type": "github"
       }
     }

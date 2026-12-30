@@ -95,6 +95,7 @@ in
       memory = {
         render.enable = true;
         compile.enable = true;
+        titulus.enable = true;
       };
       sandbox.ompByDefault = true;
     };

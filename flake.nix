@@ -55,6 +55,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    titulus = {
+      url = "github:solforged/titulus";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     bulla = {
       url = "github:solforged/bulla";
       inputs.nixpkgs.follows = "nixpkgs";

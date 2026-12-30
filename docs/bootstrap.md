@@ -95,6 +95,13 @@ Start the continuous sync daemon once linked (`launchctl kickstart -k "gui/$(id 
 
 The sync daemon enables **Sync all other types** (`unsupported` in `ob sync-status --path ~/wiki`) so Nota's append-only JSONL logs and scrubbed session digests under `~/wiki/data/` and the [personal dictionary](fleet.md) under `~/wiki/vocabulary/` sync across hosts without merge conflicts. Each workstation extracts scrubbed local session digests periodically via `nota digest`. On `amarna`, single-writer `nota-render` and `nota-compile` timers render deterministic views and draft OKF v0.3 pages without sync conflicts. Use `/tend` interactively to review `status: draft` pages and promote verified entries to `status: stable`. Existing attachment selections and folder exclusions stay in effect; you can exclude `data` in Obsidian's settings if you want to keep raw JSONL directories out of search and graph views.
 
+`amarna` also installs the [Titulus](https://github.com/solforged/titulus) plugin into `~/wiki/.obsidian/plugins/titulus` on every switch, and Sync carries it to the other devices. Each device has to allow it once:
+
+- **Phone:** in **Settings → Sync**, turn on **Active community plugin list** and **Installed community plugins**. Let it sync, restart Obsidian, then leave **Restricted mode** under **Settings → Community plugins**.
+- **Desktop:** leave **Restricted mode** under **Settings → Community plugins**.
+
+An open Obsidian keeps running the old version until it restarts.
+
 ## Updates and rollback
 
 Apply normal configuration changes with `nh`:

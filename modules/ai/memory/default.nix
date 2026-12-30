@@ -1,5 +1,6 @@
 {
   config,
+  hmLib,
   host,
   inputs,
   lib,
@@ -16,6 +17,35 @@ let
     inherit lib pkgs;
     inherit (cfg.obsidianSync) package;
     vault = cfg.dataDir;
+  };
+
+  # Copies, because Obsidian on the other devices gets them as files. Unchanged ones stay, so Sync has nothing to send.
+  titulusBin = pkgs.writeShellApplication {
+    name = "nix-config-titulus-install";
+    runtimeInputs = [
+      pkgs.diffutils
+      pkgs.jq
+    ];
+    text = ''
+      settings=${lib.escapeShellArg cfg.dataDir}/.obsidian
+      plugin="$settings/plugins/titulus"
+      if [[ ! -d "$settings" ]]; then
+        exit 0
+      fi
+
+      # Only the first install turns it on: after that, switching it off in Obsidian lasts.
+      if [[ ! -e "$plugin/manifest.json" ]]; then
+        enabled="$settings/community-plugins.json"
+        [[ -e "$enabled" ]] || echo '[]' >"$enabled"
+        jq '. - ["titulus"] + ["titulus"]' "$enabled" >"$enabled.new"
+        mv "$enabled.new" "$enabled"
+      fi
+
+      mkdir -p "$plugin"
+      for file in ${cfg.titulus.package}/share/titulus/*; do
+        cmp -s "$file" "$plugin/$(basename "$file")" || install -m 644 "$file" "$plugin/"
+      done
+    '';
   };
 
   digestBin = pkgs.writeShellApplication {
@@ -127,6 +157,24 @@ in
       };
     };
 
+    titulus = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Install the Titulus plugin into the vault. Obsidian Sync carries it to
+          every other device, phones included, so enable it on one designated host.
+        '';
+      };
+
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = inputs.titulus.packages.${host.system}.default;
+        defaultText = lib.literalExpression "inputs.titulus.packages.\${host.system}.default";
+        description = "Titulus package, with the built plugin in `share/titulus`.";
+      };
+    };
+
     digest = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -214,6 +262,11 @@ in
           sessionVariables.MEMORY_DIR = cfg.dataDir;
         };
       }
+      (lib.mkIf cfg.titulus.enable {
+        home.activation.titulus = hmLib.dag.entryAfter [ "writeBoundary" ] ''
+          run ${lib.getExe titulusBin}
+        '';
+      })
       (lib.mkIf (cfg.obsidianSync.enable && host.isDarwin) {
         launchd.agents.obsidian-sync = {
           enable = true;

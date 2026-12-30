@@ -4,9 +4,9 @@
   pkgs,
   package,
   vault,
-  # Cross-device vault settings. Community plugins stay local because their code
-  # is platform-specific; workspace layout never syncs via ob.
-  configs ? "app,appearance,appearance-data,hotkey,core-plugin,core-plugin-data",
+  # Cross-device vault settings. Community plugins, and which ones are on, sync
+  # so that Titulus reaches the phone; workspace layout never syncs via ob.
+  configs ? "app,appearance,appearance-data,hotkey,core-plugin,core-plugin-data,community-plugin,community-plugin-data",
 }:
 pkgs.writeShellApplication {
   name = "nix-config-obsidian-sync";
