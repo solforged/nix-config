@@ -10,8 +10,7 @@ let
         import ../modules/ai/omp/settings.nix {
           inherit lib;
           local = {
-            glimmer.enable = false;
-            glimmerGguf = { inherit enable; };
+            glimmer = { inherit enable; };
             parakeet.enable = false;
           };
         }
