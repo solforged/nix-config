@@ -41,24 +41,10 @@ let
     else
       "uwsm app -- xdg-terminal-exec";
 
-  screenshotRegion = pkgs.writeShellScriptBin "nix-config-screenshot-region" ''
-    set -euo pipefail
-    dir="$HOME/Pictures/screenshots"
-    mkdir -p "$dir"
-    file="$dir/screenshot-$(date +%Y-%m-%d_%H-%M-%S).png"
-    geom="$(${lib.getExe pkgs.slurp})" || exit 0
-    ${lib.getExe pkgs.grim} -g "$geom" - | tee "$file" | ${lib.getExe' pkgs.wl-clipboard "wl-copy"} --type image/png
-    ${lib.getExe pkgs.libnotify} -i "$file" "Screenshot saved" "$file"
-  '';
-
-  screenshotFull = pkgs.writeShellScriptBin "nix-config-screenshot-full" ''
-    set -euo pipefail
-    dir="$HOME/Pictures/screenshots"
-    mkdir -p "$dir"
-    file="$dir/screenshot-$(date +%Y-%m-%d_%H-%M-%S).png"
-    ${lib.getExe pkgs.grim} - | tee "$file" | ${lib.getExe' pkgs.wl-clipboard "wl-copy"} --type image/png
-    ${lib.getExe pkgs.libnotify} -i "$file" "Screenshot saved" "$file"
-  '';
+  # For the screenshot keys under Dux; Solforge Shell runs it itself.
+  captureCmd = lib.getExe' (pkgs.callPackage "${themeCfg.source}/shell/package.nix"
+    { }
+  ) "solforge-capture";
 
   # Border and groupbar colors for one theme; hyprland.lua applies them through
   # solforge_set_theme().
@@ -106,8 +92,7 @@ let
       terminal_cmd = terminalCmd;
       inherit (cfg) shell;
       lock_cmd = cfg.lockCommand;
-      screenshot_region_cmd = lib.getExe screenshotRegion;
-      screenshot_full_cmd = lib.getExe screenshotFull;
+      capture_cmd = captureCmd;
       summon_apps = summonApps;
       summon_help_cmd = summonHelpCmd;
     }

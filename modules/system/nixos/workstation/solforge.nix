@@ -68,6 +68,7 @@ in
         onTheme = [ "desktop-theme" ];
         lock = lib.splitString " " cfg.lockCommand;
         wallpapers = lib.genAttrs themeCfg.families (family: lib.genAttrs modes (wallpapers family));
+        videoCodec = if config.my.nixos.nvidia.enable or false then "h264_nvenc" else "libx264";
         declaredScale = if cfg.monitorScale == "auto" then 0 else cfg.monitorScale;
       };
 

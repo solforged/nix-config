@@ -250,6 +250,9 @@ hl.bind(mod .. " + CTRL + N", by_shell(hl.dsp.global("solforge:notices"), "notif
 hl.bind(mod .. " + slash", by_shell(hl.dsp.global("solforge:keys"), "hypr toggleBinds"), { description = "Keyboard shortcuts" })
 if vars.shell == "solforge" then
   hl.bind(mod .. " + CTRL + T", hl.dsp.global("solforge:tailscale"), { description = "Tailscale and Mullvad" })
+  hl.bind(mod .. " + CTRL + space", hl.dsp.global("solforge:style"), { description = "Theme and wallpaper" })
+  hl.bind(mod .. " + CTRL + C", hl.dsp.global("solforge:capture"), { description = "Capture menu" })
+  hl.bind("ALT + Print", hl.dsp.global("solforge:record"), { description = "Start or stop recording" })
 end
 
 -- Universal clipboard (Ctrl+Shift in terminals, Ctrl elsewhere).
@@ -260,8 +263,16 @@ hl.bind(mod .. " + A", function() dispatch_shortcut("CTRL", "A") end, { descript
 
 -- Terminal and screenshots.
 hl.bind(mod .. " + Return", hl.dsp.exec_cmd(vars.terminal_cmd), { description = "Terminal" })
-hl.bind("Print", hl.dsp.exec_cmd(vars.screenshot_region_cmd), { description = "Screenshot region" })
-hl.bind("SHIFT + Print", hl.dsp.exec_cmd(vars.screenshot_full_cmd), { description = "Screenshot full screen" })
+local function capture(what)
+  if vars.shell == "solforge" then
+    return hl.dsp.global("solforge:capture-" .. what)
+  end
+  return hl.dsp.exec_cmd(vars.capture_cmd .. " " .. what)
+end
+hl.bind("Print", capture("region"), { description = "Screenshot region" })
+hl.bind("SHIFT + Print", capture("screen"), { description = "Screenshot full screen" })
+hl.bind(mod .. " + Print", capture("color"), { description = "Pick a color" })
+hl.bind(mod .. " + CTRL + Print", capture("text"), { description = "Copy text from the screen" })
 
 -- Window management and layout controls.
 hl.bind(mod .. " + W", hl.dsp.window.close(), { description = "Close window" })
