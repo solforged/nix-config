@@ -220,12 +220,18 @@ export function planMounts({ shares, src, wiki, repo, scope, memory, fonts = [],
     mounts.push({ src: guest, dest: path, mode });
   };
 
+  const repoInWiki = Boolean(repo && wiki && isWithin(repo, wiki));
   for (const dir of fonts) if (toGuest(dir)) mount(dir, "ro");
   if (scope === "src" && toGuest(src)) mount(src, "ro");
-  if (repo) mount(repo, "rw");
+  if (repoInWiki) {
+    if (memory !== "off" && toGuest(wiki) && repo !== wiki) mount(wiki, memory);
+    mount(repo, repo === wiki && memory === "ro" ? "ro" : "rw");
+  } else if (repo) {
+    mount(repo, "rw");
+  }
   for (const add of adds) mount(add.path, add.mode);
   for (const guard of gitGuards) mount(guard.path, guard.mode);
-  if (memory !== "off" && toGuest(wiki)) mount(wiki, memory);
+  if (memory !== "off" && toGuest(wiki) && !repoInWiki) mount(wiki, memory);
   return mounts;
 }
 
@@ -385,6 +391,11 @@ function parseTomlValue(raw) {
 
 // Parses a focused flat TOML config (.temenos.toml) into validated overrides.
 export function parseProjectConfig(text) {
+  // A project's settings are shown for approval, so nothing in them may move the cursor or
+  // stay unseen.
+  if (/[^\P{C}\n\t]/u.test(text.replace(/\r\n/g, "\n"))) {
+    throw new Error("config has control or invisible characters, which could hide a setting");
+  }
   const out = {};
   for (const rawLine of text.split(/\r?\n/)) {
     const line = stripTomlComment(rawLine).trim();

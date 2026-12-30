@@ -93,7 +93,8 @@
       direnv = {
         # The sandbox is the boundary here, so there is nothing left to approve.
         config.whitelist.prefix = [ "/" ];
-        stdlib = builtins.readFile ../../modules/ai/sandbox/lib/direnv-layout.sh;
+        # In place of the hosts' own, which builds a dev shell only when asked.
+        stdlib = lib.mkForce (builtins.readFile ../../modules/ai/sandbox/lib/direnv-layout.sh);
       };
 
       # The host's daemon recognizes plain requests to GitHub, sends them on encrypted, and

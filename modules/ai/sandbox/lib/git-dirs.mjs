@@ -2,8 +2,9 @@
 // repository's config and hooks name, and `git status` in a project also does so in its
 // submodules.
 
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 // Package managers leave .git out of what they install.
 const SKIPPED = [".git", "node_modules", ".venv"];
@@ -49,4 +50,36 @@ export function submoduleGitDirs(gitDir) {
       .map((entry) => join(dir, entry.name))
       .flatMap((path) => (isGitDir(path) ? [path] : visit(path)));
   return visit(join(gitDir, "modules")).sort();
+}
+
+// The files one config file names to be read along with it.
+function includePaths(file) {
+  if (!existsSync(file)) return [];
+  const args = ["config", "--file", file, "--type=path", "-z", "--get-regexp", "^include(if\\..*)?\\.path$"];
+  let out;
+  try {
+    out = execFileSync("git", args, { encoding: "utf8", stdio: "pipe" });
+  } catch (err) {
+    if (err.status === 1) return []; // It names none.
+    throw err;
+  }
+  return out
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => resolve(dirname(file), entry.slice(entry.indexOf("\n") + 1)));
+}
+
+// The other files Git reads a repository's settings from: those `config` includes and those
+// they include in turn, whether or not the conditions on them hold at the moment.
+export function includedConfigs(config) {
+  const found = new Set();
+  const visit = (file) => {
+    for (const path of includePaths(file)) {
+      if (path === config || found.has(path)) continue;
+      found.add(path);
+      visit(path);
+    }
+  };
+  visit(config);
+  return [...found].sort();
 }

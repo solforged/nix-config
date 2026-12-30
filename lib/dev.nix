@@ -155,14 +155,22 @@ in
     '';
 
     # Runs every file matching node's default test patterns when present.
-    node-tests = pkgs.runCommand "check-node-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
-      cd ${self}
-      mapfile -t tests < <(find . -type f \( -name '*.test.mjs' -o -name '*.test.js' -o -name '*.test.cjs' \) | sort)
-      if [ "''${#tests[@]}" -gt 0 ]; then
-        node --test "''${tests[@]}"
-      fi
-      touch "$out"
-    '';
+    node-tests =
+      pkgs.runCommand "check-node-tests"
+        {
+          nativeBuildInputs = [
+            pkgs.git
+            pkgs.nodejs
+          ];
+        }
+        ''
+          cd ${self}
+          mapfile -t tests < <(find . -type f \( -name '*.test.mjs' -o -name '*.test.js' -o -name '*.test.cjs' \) | sort)
+          if [ "''${#tests[@]}" -gt 0 ]; then
+            node --test "''${tests[@]}"
+          fi
+          touch "$out"
+        '';
 
     zsh-tests =
       pkgs.runCommand "check-zsh-tests"

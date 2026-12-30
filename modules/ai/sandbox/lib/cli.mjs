@@ -35,7 +35,7 @@ import net from "node:net";
 import { homedir, platform } from "node:os";
 import { basename, dirname, join, parse, relative, resolve } from "node:path";
 import { findDependencyDirs } from "./deps.mjs";
-import { findNestedGit, submoduleGitDirs } from "./git-dirs.mjs";
+import { findNestedGit, includedConfigs, submoduleGitDirs } from "./git-dirs.mjs";
 import { escapePath, PasteFilter, pastedPaths } from "./paste.mjs";
 import { WEB_PORTS } from "./ports.mjs";
 import { startRelays } from "./relay.mjs";
@@ -1024,8 +1024,10 @@ function loadMergedPolicy(repo, cliOpts) {
   return mergePolicy(base, repo ? readProjectConfig(repo) : {}, cliOpts);
 }
 
-// The enclosing git repository, as long as sharing it exposes no more than sharing `cwd`.
+// The enclosing git repository (or the wiki vault itself), as long as sharing it
+// exposes no more than sharing `cwd`.
 function findRepo(cwd, place) {
+  if (existsSync(WIKI) && isWithin(cwd, WIKI)) return WIKI;
   for (let dir = cwd; dirname(dir) !== dir; dir = dirname(dir)) {
     if (classify(dir).kind !== place.kind) break;
     if (existsSync(join(dir, ".git"))) return dir;
@@ -1034,7 +1036,7 @@ function findRepo(cwd, place) {
 }
 
 function classify(dir) {
-  return classifyCwd(dir, { home: HOME, roots: [SRC, CHECKOUTS].filter(existsSync), denied: DENIED });
+  return classifyCwd(dir, { home: HOME, roots: [SRC, CHECKOUTS, WIKI].filter(existsSync), denied: DENIED });
 }
 
 // Git on the host runs programs named in a repository's config and hooks, so the guest
@@ -1042,7 +1044,7 @@ function classify(dir) {
 function gitMounts(repo) {
   const dotGit = join(repo, ".git");
   if (!existsSync(dotGit)) return [];
-  if (lstatSync(dotGit).isDirectory()) return gitDirMounts(dotGit);
+  if (lstatSync(dotGit).isDirectory()) return gitDirMounts(dotGit, repo);
 
   // An ovnfs checkout keeps its git data elsewhere. Ask ovnfs where, never the pointers
   // on disk: the agent can edit those to name another project.
@@ -1052,7 +1054,7 @@ function gitMounts(repo) {
     const gitDir = join(OVNFS_STATE, "git", checkout.name);
     const objects = join(OVNFS_STATE, "bases", checkout.base, "objects");
     mounts.push(
-      ...gitDirMounts(gitDir),
+      ...gitDirMounts(gitDir, repo),
       { path: objects, mode: "rw" },
       { path: join(objects, "info"), mode: "ro" },
       { path: join(checkout.source, ".git", "objects"), mode: "ro" },
@@ -1065,7 +1067,7 @@ function gitMounts(repo) {
 // the place of one of these, are not covered: mounts are settled when it starts.
 function nestedGitMounts(project) {
   const { dirs, links } = findNestedGit(project);
-  return [...dirs.flatMap(gitDirMounts), ...links.map((path) => ({ path, mode: "ro" }))];
+  return [...dirs.flatMap((dir) => gitDirMounts(dir, project)), ...links.map((path) => ({ path, mode: "ro" }))];
 }
 
 // Likewise direnv, which loads what it kept in .direnv without asking again.
@@ -1076,13 +1078,30 @@ function guardDirenv(repo) {
   return [{ path: dir, mode: "ro" }];
 }
 
-function gitDirMounts(gitDir) {
+// `root` is the folder shared for writing that these are the repositories of.
+function gitDirMounts(gitDir, root) {
   const hooks = join(gitDir, "hooks");
   if (!existsSync(hooks)) mkdirSync(hooks);
-  const guards = [join(gitDir, "config"), join(gitDir, "config.worktree"), hooks]
+  const configs = [join(gitDir, "config"), join(gitDir, "config.worktree")];
+  const guards = [...configs, hooks, ...includeGuards(configs, [gitDir, root])]
     .filter((path) => existsSync(path) && !lstatSync(path).isSymbolicLink())
     .map((path) => ({ path, mode: "ro" }));
-  return [{ path: gitDir, mode: "rw" }, ...guards, ...submoduleGitDirs(gitDir).flatMap(gitDirMounts)];
+  const submodules = submoduleGitDirs(gitDir).flatMap((dir) => gitDirMounts(dir, root));
+  return [{ path: gitDir, mode: "rw" }, ...guards, ...submodules];
+}
+
+// The files that configs include are settings as well, and a missing one would be the
+// session's to supply. Only those right inside a folder in `bound` can be held in place:
+// any folder further down can be moved aside for one the session made.
+function includeGuards(configs, bound) {
+  return [...new Set(configs.flatMap(includedConfigs))].filter((path) => {
+    const held = bound.includes(dirname(path)) && !lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink();
+    if (held && !existsSync(path)) writeFileSync(path, "");
+    if (!held && bound.some((dir) => isWithin(path, dir))) {
+      console.error(`temenos: ${path} holds settings for git, and this session can change it`);
+    }
+    return held;
+  });
 }
 
 function ovnfsCheckout(repo) {

@@ -87,6 +87,17 @@ test("net policy parsing, matching, and escalation ordering", () => {
   assert.equal(isAccessEscalation("ro", "rw"), true);
 });
 
+test("project config refuses characters that could hide a setting from approval", () => {
+  const hidden = [
+    'github = "rw" #\r    net = "llm-only"',
+    'scope = "src" # \u001b[2K',
+    'scope = "src" # \u202e',
+    '\ufeffscope = "cwd"',
+  ];
+  for (const text of hidden) assert.throws(() => parseProjectConfig(text), /invisible characters/);
+  assert.deepEqual(parseProjectConfig('scope = "cwd"\r\n\tmemory = false # café ✓\r\n'), { scope: "cwd", memory: "off" });
+});
+
 test("project config + CLI override precedence", () => {
   const project = parseProjectConfig(`
     # Per-repo sandbox overrides
@@ -129,12 +140,14 @@ test("subcommand dispatch and omp's own session directory names", () => {
 test("a launch directory never exposes home or credentials", () => {
   const where = {
     home: "/Users/me",
-    roots: ["/Users/me/src", "/Users/me/checkouts"],
+    roots: ["/Users/me/src", "/Users/me/checkouts", "/Users/me/wiki"],
     denied: ["/Users/me/.ssh/id_*", "/Users/me/.config/gh"],
   };
   const kind = (cwd) => classifyCwd(cwd, where).kind;
   assert.equal(kind("/Users/me/src/pinax"), "shared");
   assert.equal(kind("/Users/me/src"), "shared");
+  assert.equal(kind("/Users/me/wiki"), "shared");
+  assert.equal(kind("/Users/me/wiki/concepts"), "shared");
   assert.equal(kind("/Users/me/src-old"), "isolated");
   assert.equal(kind("/Users/me/Downloads"), "isolated");
   assert.equal(kind("/Users/me"), "scratch");
@@ -176,6 +189,23 @@ test("mount plan: one writable repo, guarded git config, wiki only with memory",
   assert.deepEqual(plan({ repo: null, memory: "off", gitGuards: [], fonts: ["/h/Library/Fonts", "/unshared"] }), [
     "ro /host/fonts /h/Library/Fonts",
     "ro /host/src /h/src",
+  ]);
+  assert.deepEqual(plan({ repo: "/h/wiki", memory: "rw", gitGuards: [] }), [
+    "ro /host/src /h/src",
+    "rw /host/wiki /h/wiki",
+  ]);
+  assert.deepEqual(plan({ repo: "/h/wiki", memory: "ro", gitGuards: [] }), [
+    "ro /host/src /h/src",
+    "ro /host/wiki /h/wiki",
+  ]);
+  assert.deepEqual(plan({ repo: "/h/wiki", memory: "off", gitGuards: [] }), [
+    "ro /host/src /h/src",
+    "rw /host/wiki /h/wiki",
+  ]);
+  assert.deepEqual(plan({ repo: "/h/wiki/concepts", memory: "ro", gitGuards: [] }), [
+    "ro /host/src /h/src",
+    "ro /host/wiki /h/wiki",
+    "rw /host/wiki/concepts /h/wiki/concepts",
   ]);
   assert.throws(() => plan({ adds: [{ path: "/h/Downloads", mode: "ro" }] }), /not shared/);
 });
