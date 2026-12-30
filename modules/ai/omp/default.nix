@@ -25,6 +25,7 @@ let
     "pty-pager-guard.ts"
   ]
   ++ lib.optional aiCfg.local.glimmer.enable "muse-glimmer.ts"
+  ++ lib.optional aiCfg.local.glimmerGguf.enable "llama-glimmer.ts"
   ++ lib.optional aiCfg.memory.enable "memory-wake.ts";
 
   themeDir = "${themeCfg.source}/omp";
@@ -52,9 +53,13 @@ let
       overrides = {
         # Only the session's cache check can turn the microphone on.
         stt.enabled = false;
-        retry.fallbackChains = lib.optionalAttrs aiCfg.local.glimmer.enable {
-          "muse-inference/glimmer_1_5" = [ ];
-        };
+        retry.fallbackChains =
+          lib.optionalAttrs aiCfg.local.glimmer.enable {
+            "muse-inference/glimmer_1_5" = [ ];
+          }
+          // lib.optionalAttrs aiCfg.local.glimmerGguf.enable {
+            "llama-glimmer/glimmer_1_5_uncensored" = [ ];
+          };
       };
       mode = "600";
     }).data;

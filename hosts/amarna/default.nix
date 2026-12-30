@@ -23,6 +23,9 @@ in
     ../../profiles/agents.nix
   ];
 
+  # Build CUDA extensions only for the RTX PRO 6000 Blackwell (compute 12.0).
+  nixpkgs.config.cudaCapabilities = [ "12.0" ];
+
   # Linux 7.2+ carries mainline MediaTek MT7927 Wi-Fi 7 (ProArt X870E) and
   # Zen 5 (Ryzen 9 9950X) improvements; works with NVIDIA open driver for
   # RTX PRO 6000 Blackwell.
@@ -61,6 +64,7 @@ in
     ai.local = {
       parakeet.enable = true;
       glimmer.enable = true;
+      glimmerGguf.enable = true;
     };
     gaming.enable = true;
     # 32" 4K monitor at 1.25x Hyprland scale renders 12pt larger than macOS HiDPI.
@@ -88,6 +92,12 @@ in
     };
   };
 
-  home-manager.users.${host.user}.xdg.configFile."wireplumber/wireplumber.conf.d/51-razer-leviathan-v2-x-soft-mixer.conf".source =
-    ./razer-leviathan-v2-x-soft-mixer.conf;
+  home-manager.users.${host.user} = {
+    home.packages = [
+      pkgs.python3Packages.huggingface-hub
+    ];
+
+    xdg.configFile."wireplumber/wireplumber.conf.d/51-razer-leviathan-v2-x-soft-mixer.conf".source =
+      ./razer-leviathan-v2-x-soft-mixer.conf;
+  };
 }
