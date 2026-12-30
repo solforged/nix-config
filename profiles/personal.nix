@@ -2,7 +2,10 @@
 { lib, ... }:
 {
   my = {
-    git.requireSignedPush = lib.mkDefault true;
+    git = {
+      commitMessageHook = lib.mkDefault true;
+      requireSignedPush = lib.mkDefault true;
+    };
     workstationApps.personal = lib.mkDefault true;
   };
 }

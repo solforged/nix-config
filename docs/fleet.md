@@ -28,7 +28,7 @@ Each profile sets defaults with `lib.mkDefault` so any host can override individ
 | `profiles/workstation.nix` | Interactive desktop stack (`tern`, `onePassword` desktop and SSH agent, `periplus`, `tailscale`, `workstationApps`, `yubikey`, plus `darwin.{desktop,dock,homebrew}` on macOS) |
 | `profiles/headless.nix` | Always-on server defaults (`onePassword` CLI only, `tailscale.mode = "daemon"`, macOS always-on power settings) |
 | `profiles/agents.nix` | Coding agent stack (`my.ai.enable`: `omp`, `agy`, `claude-code`, `ovnfs`, `nota`, shared `AGENTS.md`, skills, hooks, Vale post-edit lint, `fnox` MCP) |
-| `profiles/personal.nix` | Personal apps (`workstationApps.personal`) and signed-push enforcement (`git.requireSignedPush`) |
+| `profiles/personal.nix` | Personal apps (`workstationApps.personal`), signed-push enforcement (`git.requireSignedPush`), and the commit-message hook (`git.commitMessageHook`) |
 
 ## Module layout and conventions
 

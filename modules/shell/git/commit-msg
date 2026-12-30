@@ -1,0 +1,65 @@
+#!/bin/sh
+# Enforce the fleet commit message format: a subject of 50 columns or fewer
+# without a trailing period, a blank line before the body, and body lines
+# wrapped at 72 columns. Merge/rebase/cherry-pick commits and autosquash or
+# revert prefixes are exempt. Bypass intentionally with: git commit --no-verify
+set -eu
+
+AWK="${AWK:-@awk@}"
+msg_file="${1:-}"
+
+[ -n "$msg_file" ] && [ -f "$msg_file" ] || exit 0
+
+git_dir="$(git rev-parse --absolute-git-dir 2>/dev/null || true)"
+if [ -n "$git_dir" ]; then
+    for marker in MERGE_HEAD CHERRY_PICK_HEAD; do
+        [ -e "$git_dir/$marker" ] && exit 0
+    done
+    if [ -d "$git_dir/rebase-merge" ] || [ -d "$git_dir/rebase-apply" ]; then
+        exit 0
+    fi
+fi
+
+if ! errors="$(
+    # shellcheck disable=SC2016 # awk reads $0 from its program
+    git stripspace --strip-comments <"$msg_file" | "$AWK" -v max_subject=50 -v max_body=72 '
+        function report(msg) {
+            print "  " msg
+            errors = 1
+        }
+        NR == 1 {
+            subject = $0
+            generated = subject ~ /^(fixup! |squash! |amend! |Revert ")/
+            if (!generated && length(subject) > max_subject) {
+                report("subject is " length(subject) " columns (max " max_subject "): " subject)
+            }
+            if (!generated && subject ~ /\.$/) {
+                report("subject must not end with a period")
+            }
+            next
+        }
+        NR == 2 {
+            if ($0 != "") {
+                report("leave a blank line between the subject and body")
+            }
+            if (length($0) > max_body) {
+                report("body line " NR " is " length($0) " columns (max " max_body ")")
+            }
+            next
+        }
+        {
+            if (length($0) > max_body) {
+                report("body line " NR " is " length($0) " columns (max " max_body ")")
+            }
+        }
+        END {
+            if (errors) {
+                exit 1
+            }
+        }
+    '
+)"; then
+    printf 'error: commit message does not follow the 50/72 rules:\n%s\n' "$errors" >&2
+    printf 'Wrap the message, or bypass with: git commit --no-verify\n' >&2
+    exit 1
+fi

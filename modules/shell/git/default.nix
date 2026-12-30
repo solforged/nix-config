@@ -44,6 +44,15 @@ let
       gitleaks = lib.getExe pkgs.gitleaks;
     };
   };
+
+  commitMsgHook = pkgs.replaceVarsWith {
+    name = "git-commit-msg";
+    src = ./commit-msg;
+    isExecutable = true;
+    replacements = {
+      awk = lib.getExe pkgs.gawk;
+    };
+  };
 in
 {
   options.my.git = {
@@ -53,6 +62,12 @@ in
       type = lib.types.bool;
       default = false;
       description = "Install the global Git pre-push hook (gitleaks everywhere, strict signed pushes on target repos).";
+    };
+
+    commitMessageHook = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Install the global Git commit-msg hook enforcing 50-column subjects and 72-column body wrapping.";
     };
 
     signingKey = lib.mkOption {
@@ -124,12 +139,20 @@ in
             # A config-based hook runs alongside each repository's own hooks,
             # unlike programs.git.hooks, whose global core.hooksPath disables
             # .git/hooks and the hook frameworks that install there.
-            hook = lib.mkIf cfg.requireSignedPush {
-              nix-config-pre-push = {
-                event = "pre-push";
-                command = "${prePushHook}";
-              };
-            };
+            hook = lib.mkMerge [
+              (lib.mkIf cfg.requireSignedPush {
+                nix-config-pre-push = {
+                  event = "pre-push";
+                  command = "${prePushHook}";
+                };
+              })
+              (lib.mkIf cfg.commitMessageHook {
+                nix-config-commit-msg = {
+                  event = "commit-msg";
+                  command = "${commitMsgHook}";
+                };
+              })
+            ];
 
             merge.conflictStyle = "zdiff3";
             diff = {

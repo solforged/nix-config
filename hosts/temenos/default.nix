@@ -28,6 +28,7 @@
     cli.fleetDocs = false;
 
     git = {
+      commitMessageHook = true;
       requireSignedPush = true;
       signingKey = null; # Signing stays on the host.
     };
