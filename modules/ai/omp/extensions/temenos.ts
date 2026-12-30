@@ -14,7 +14,7 @@
 // The session's web servers open in the host's browser at the same port. When a port is
 // taken there, this tells the agent and the user which one replaces it.
 
-import { accessSync, constants, existsSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -159,6 +159,7 @@ function formatPrecinctBadge(scope: string, memory: string, netPolicy: string, g
   }
 
   if (github === "rw") tags.push("gh:rw");
+  else if (github === "ro:all") tags.push("gh:all");
 
   return tags.length > 0 ? `${icon} ${tags.join(" · ")}` : icon;
 }
@@ -278,9 +279,44 @@ export default function temenosExtension(pi: ExtensionAPI): void {
     }
   }
 
+  let lastDevShellErr = "";
+
+  function checkDevShellError(ctx: ExtensionContext) {
+    const stateDir = process.env.TEMENOS_DEVSHELL_STATE;
+    if (!stateDir) return;
+    const errFile = join(stateDir, "refresh.err");
+    if (!existsSync(errFile)) return;
+    try {
+      const msg = readFileSync(errFile, "utf8").trim();
+      if (msg && msg !== lastDevShellErr) {
+        lastDevShellErr = msg;
+        ctx.ui.notify(`temenos: project dev shell refresh failed (${msg.split("\n").pop()})`, "warning");
+      }
+    } catch {
+      // Ignore transient read errors.
+    }
+  }
+
+  async function drainAlerts(ctx: ExtensionContext) {
+    try {
+      const res = await rpcCtrl(ctlSock, { op: "drain-alerts" });
+      if (!res.ok || !Array.isArray(res.alerts)) return;
+      for (const alert of res.alerts as { target?: string; reason?: string }[]) {
+        ctx.ui.notify(
+          `temenos: blocked GitHub read for ${alert.target || "another repo"} (${alert.reason || "scoped"}); run /temenos github ro:all to allow`,
+          "warning",
+        );
+      }
+    } catch {
+      // Ignore transient control socket failures.
+    }
+  }
+
   pi.on("session_start", async (_event, ctx) => {
     await refreshStatus(ctx);
     await reportChat(ctx);
+    checkDevShellError(ctx);
+    await drainAlerts(ctx);
   });
   pi.on("session_switch", async (_event, ctx) => {
     await reportChat(ctx);
@@ -297,11 +333,15 @@ export default function temenosExtension(pi: ExtensionAPI): void {
 
   pi.on("tool_result", async (_event, ctx) => {
     await reportChat(ctx);
+    checkDevShellError(ctx);
+    await drainAlerts(ctx);
     const additionalContext = await movedPorts(ctx);
     return additionalContext ? { additionalContext } : undefined;
   });
   pi.on("agent_end", async (_event, ctx) => {
     await reportChat(ctx);
+    checkDevShellError(ctx);
+    await drainAlerts(ctx);
     await movedPorts(ctx);
   });
 
@@ -323,7 +363,7 @@ export default function temenosExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("temenos", {
-    description: "Show or change what this session can access (status | usage | mem <rw|ro|off> | net <policy> | github <ro|rw|off>)",
+    description: "Show or change what this session can access (status | usage | mem <rw|ro|off> | net <policy> | github <ro|ro:all|rw|off>)",
     handler: async (args, ctx) => {
       const parts = args.trim().split(/\s+/).filter(Boolean);
       const sub = parts[0] || "status";
@@ -362,7 +402,7 @@ export default function temenosExtension(pi: ExtensionAPI): void {
         return;
       }
       ctx.ui.notify(
-        "usage: /temenos [status | usage | mem <rw|ro|off> | net <policy> | github <ro|rw|off>]",
+        "usage: /temenos [status | usage | mem <rw|ro|off> | net <policy> | github <ro|ro:all|rw|off>]",
         "warning",
       );
     },

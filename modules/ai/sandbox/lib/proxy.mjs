@@ -26,24 +26,35 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import tls from "node:tls";
 import { createAuthGatewayManager } from "./auth-gateway.mjs";
-import { githubAuthorization, hostGithubToken, isGithub } from "./github.mjs";
+import {
+  evaluateGithubAccess,
+  githubAuthorization,
+  githubRequestScope,
+  hostGithubToken,
+  isGithub,
+} from "./github.mjs";
 import { createLocalLlmManager, parseLocalLlmRoute } from "./local-llm.mjs";
 import { createPortSharer } from "./ports.mjs";
 import {
   formatNetPolicy,
+  formatServiceSpec,
   guestUsage,
+  isAccessEscalation,
   isBlockedIp,
   isHostAllowed,
-  isAccessEscalation,
   isNetEscalation,
+  isServiceAllowed,
+  isTrustedNixPrivateHost,
   needsRestart,
   nixEgressPolicy,
   parseGithubAccess,
   parseNetPolicy,
+  parseServiceSpec,
 } from "./policy.mjs";
 
 const REQUEST_LINE = /^([A-Z]+)\s+(\S+)\s+(HTTP\/\d\.\d)$/;
 const MAX_CTRL_LINE = 1024 * 1024;
+const MAX_GRAPHQL_BODY = 64 * 1024;
 
 function readSessionFrame(socket, onFramed) {
   let buf = Buffer.alloc(0);
@@ -151,8 +162,13 @@ function rewriteHead(requestLine, headerLines, dropped, added = []) {
   return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
 }
 
-function splice(client, target, { preface, reply, failure, connect = net.connect, ready = "connect" }) {
+function splice(
+  client,
+  target,
+  { preface, reply, failure, connect = net.connect, ready = "connect", onFirstUpstream },
+) {
   let connected = false;
+  let inspected = false;
   const upstream = connect(target);
   upstream.on("error", () => {
     if (connected) client.destroy();
@@ -162,10 +178,44 @@ function splice(client, target, { preface, reply, failure, connect = net.connect
     connected = true;
     if (reply) client.write(reply);
     if (preface.length > 0) upstream.write(preface);
+    if (onFirstUpstream) {
+      upstream.once("data", (chunk) => {
+        if (!inspected) {
+          inspected = true;
+          onFirstUpstream(chunk);
+        }
+      });
+    }
     client.pipe(upstream);
     upstream.pipe(client);
   });
   client.on("close", () => upstream.destroy());
+}
+
+// Reads a fixed Content-Length request body for GraphQL scoping without buffering
+// large or chunked payloads.
+function readExactBody(socket, initialBuf, length, maxBytes) {
+  if (!Number.isInteger(length) || length < 0 || length > maxBytes) return Promise.resolve(null);
+  if (initialBuf.length >= length) return Promise.resolve(initialBuf.subarray(0, length));
+  return new Promise((resolve) => {
+    let buf = initialBuf;
+    const done = (val) => {
+      socket.off("data", onData);
+      socket.off("end", onEnd);
+      socket.off("error", onEnd);
+      socket.pause();
+      resolve(val);
+    };
+    const onData = (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (buf.length >= length) done(buf.subarray(0, length));
+    };
+    const onEnd = () => done(null);
+    socket.on("data", onData);
+    socket.on("end", onEnd);
+    socket.on("error", onEnd);
+    socket.resume();
+  });
 }
 
 // Fails if this process may not open connections, as under an agent's sandbox. One that is
@@ -199,6 +249,8 @@ export async function createTemenosDaemon(options = {}) {
   const logDir = options.logDir ?? process.env.TEMENOS_LOG_DIR ?? join(homedir(), ".local", "state");
   const prepareBin = options.prepareBin ?? process.env.TEMENOS_PREPARE_BIN ?? "";
   const prepareArgs = options.prepareArgs ?? ["prepare"];
+  const keepWarm = options.keepWarm ?? process.env.TEMENOS_KEEP_WARM === "true";
+  const onGithubBlocked = options.onGithubBlocked ?? null;
   const resolveHost =
     options.resolveHost ||
     (async (host) => {
@@ -250,8 +302,11 @@ export async function createTemenosDaemon(options = {}) {
     }
   }
 
-  function startPrepare() {
+  function startPrepare({ force = true } = {}) {
     if (!prepareBin) return { ok: false, error: "prepare is not configured" };
+    if (!force && prepareChild && prepareChild.exitCode === null && prepareChild.signalCode === null) {
+      return { ok: true, started: false, running: true, pid: prepareChild.pid };
+    }
     stopPrepare();
     mkdirSync(logDir, { recursive: true });
     const logFd = openSync(join(logDir, "temenos-prepare.log"), "w");
@@ -278,7 +333,7 @@ export async function createTemenosDaemon(options = {}) {
       if (prepareChild === child) prepareChild = null;
     });
     child.unref();
-    return { ok: true, started: true, pid: child.pid };
+    return { ok: true, started: true, running: true, pid: child.pid };
   }
 
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
@@ -315,20 +370,49 @@ export async function createTemenosDaemon(options = {}) {
     session.web?.link.set(session.net.kind === "open" ? session.web.ports : []);
   }
 
-  async function resolveAndValidateHost(policy, host) {
-    if (!isHostAllowed(policy, host)) {
+  function recordGithubAlert(session, detail) {
+    if (!session || session.id === "nix-daemon") return;
+    const alert = {
+      at: new Date().toISOString(),
+      target: detail.target,
+      host: detail.host,
+      path: detail.path,
+      status: detail.status ?? 403,
+      reason: detail.reason || "outside session GitHub repo scope",
+    };
+    session.githubAlerts.push(alert);
+    if (session.githubAlerts.length > 20) {
+      session.githubAlerts.shift();
+      session.seenAlerts = Math.max(0, session.seenAlerts - 1);
+    }
+    session.notify({ event: "github-blocked", ...alert });
+    onGithubBlocked?.(session.id, alert);
+  }
+
+  async function resolveAndValidateHost(session, host, port) {
+    const isNixAttic = session.id === "nix-daemon" && isTrustedNixPrivateHost(host, port);
+    const isAllowedService =
+      session.id !== "nix-daemon" &&
+      session.net.kind !== "off" &&
+      isServiceAllowed(session.services, host, port);
+
+    if (!isAllowedService && !isHostAllowed(session.net, host)) {
       return { ok: false, code: 403, reason: "Blocked by temenos net policy" };
     }
+    const lookupHost =
+      isAllowedService && ["localhost", "host.temenos"].includes(host.trim().toLowerCase().replace(/\.+$/, ""))
+        ? "127.0.0.1"
+        : host;
     let addrs;
     try {
-      addrs = await resolveHost(host);
+      addrs = await resolveHost(lookupHost);
     } catch {
       return { ok: false, code: 502, reason: "DNS lookup failed" };
     }
     if (!addrs || addrs.length === 0) {
       return { ok: false, code: 502, reason: "No DNS records" };
     }
-    if (!allowPrivateUpstream) {
+    if (!allowPrivateUpstream && !isNixAttic && !isAllowedService) {
       for (const a of addrs) {
         if (isBlockedIp(a.address)) {
           return { ok: false, code: 403, reason: "Blocked private or tailnet address" };
@@ -363,7 +447,7 @@ export async function createTemenosDaemon(options = {}) {
             writeHttpError(client, 400, "Invalid CONNECT authority");
             return;
           }
-          const resolved = await resolveAndValidateHost(session.net, auth.host);
+          const resolved = await resolveAndValidateHost(session, auth.host, auth.port);
           if (!resolved.ok) {
             writeHttpError(client, resolved.code, resolved.reason);
             return;
@@ -393,7 +477,7 @@ export async function createTemenosDaemon(options = {}) {
         const github = isGithub(parsedUrl.hostname);
         const secure = forServer || github;
         const port = parsedUrl.port ? Number(parsedUrl.port) : secure ? 443 : 80;
-        const resolved = await resolveAndValidateHost(session.net, parsedUrl.hostname);
+        const resolved = await resolveAndValidateHost(session, parsedUrl.hostname, port);
         if (!resolved.ok) {
           writeHttpError(client, resolved.code, resolved.reason);
           return;
@@ -401,17 +485,86 @@ export async function createTemenosDaemon(options = {}) {
 
         const dropped = ["proxy-connection", "proxy-authorization"];
         const added = [];
+        let effectiveBody = bodyPrefix;
+        let onFirstUpstream;
         if (github) {
           // Whatever the guest sends here is a placeholder.
           dropped.push("authorization");
-          let token;
-          try {
-            token = await githubToken(session.github);
-          } catch (err) {
-            writeHttpError(client, 502, "No GitHub token on the host", `No GitHub token on the host: ${err.message}`);
+          let bodyText = "";
+          if (
+            session.github === "ro" &&
+            parsedUrl.hostname.toLowerCase() === "api.github.com" &&
+            parsedUrl.pathname === "/graphql"
+          ) {
+            const clHeader = lines.find((l) => /^content-length\s*:/i.test(l));
+            const teHeader = lines.find((l) => /^transfer-encoding\s*:/i.test(l));
+            const contentLength = clHeader ? Number(clHeader.split(":")[1].trim()) : NaN;
+            if (teHeader || !Number.isInteger(contentLength) || contentLength > MAX_GRAPHQL_BODY) {
+              recordGithubAlert(session, {
+                target: "uninspected GraphQL request",
+                host: parsedUrl.hostname,
+                path: parsedUrl.pathname,
+                reason: "chunked or oversized GraphQL requires /temenos github ro:all",
+              });
+              writeHttpError(
+                client,
+                403,
+                "Blocked by temenos",
+                "Blocked by temenos: chunked or oversized GraphQL requires /temenos github ro:all",
+              );
+              return;
+            }
+            const fullBody = await readExactBody(client, bodyPrefix, contentLength, MAX_GRAPHQL_BODY);
+            if (!fullBody) {
+              writeHttpError(client, 400, "Incomplete GraphQL request body");
+              return;
+            }
+            effectiveBody = fullBody;
+            bodyText = fullBody.toString("utf8");
+          }
+
+          const scope = githubRequestScope(parsedUrl.hostname, method, parsedUrl.pathname, bodyText);
+          const decision = evaluateGithubAccess(session.github, session.githubRepos, scope);
+          if (decision.block) {
+            recordGithubAlert(session, {
+              target: decision.target,
+              host: parsedUrl.hostname,
+              path: parsedUrl.pathname,
+              reason: decision.reason,
+            });
+            writeHttpError(
+              client,
+              403,
+              "Blocked by temenos",
+              `Blocked by temenos: ${decision.reason} (attempted ${decision.target}); run /temenos github ro:all to allow other repositories`,
+            );
             return;
           }
-          if (token) added.push(githubAuthorization(parsedUrl.hostname, token));
+          if (decision.inject) {
+            let token;
+            try {
+              token = await githubToken(decision.tokenAccess);
+            } catch (err) {
+              writeHttpError(client, 502, "No GitHub token on the host", `No GitHub token on the host: ${err.message}`);
+              return;
+            }
+            if (token) added.push(githubAuthorization(parsedUrl.hostname, token));
+          } else if (decision.alertOnUnauthorized) {
+            const targetName = decision.alertOnUnauthorized;
+            onFirstUpstream = (chunk) => {
+              const statusMatch = /^HTTP\/\d\.\d\s+(\d{3})\b/.exec(chunk.subarray(0, 32).toString("latin1"));
+              const status = statusMatch ? Number(statusMatch[1]) : 0;
+              if (status === 401 || status === 403 || status === 404) {
+                recordGithubAlert(session, {
+                  target: targetName,
+                  host: parsedUrl.hostname,
+                  path: parsedUrl.pathname,
+                  status,
+                  reason: `unauthenticated read failed (HTTP ${status}); token is scoped to this session's repository`,
+                });
+              }
+            };
+          }
         }
         const forwarded = rewriteHead(
           `${method} ${parsedUrl.pathname}${parsedUrl.search} ${version}`,
@@ -423,9 +576,10 @@ export async function createTemenosDaemon(options = {}) {
           client,
           { host: resolved.address, port, family: resolved.family, ...(secure && { servername: parsedUrl.hostname }) },
           {
-            preface: Buffer.concat([forwarded, bodyPrefix]),
+            preface: Buffer.concat([forwarded, effectiveBody]),
             failure: "Upstream connect failed",
             ...(secure && secureUpstream),
+            onFirstUpstream,
           },
         );
       });
@@ -574,10 +728,58 @@ export async function createTemenosDaemon(options = {}) {
                 memory: session.memory,
                 net: formatNetPolicy(session.net),
                 github: session.github,
+                githubRepos: session.githubRepos,
+                services: session.services.map(formatServiceSpec),
                 scope: session.scope,
                 isolated: session.isolated,
               })}\n`,
             );
+            return;
+          }
+          if (req.op === "drain-alerts") {
+            const alerts = session.githubAlerts.slice(session.seenAlerts);
+            session.seenAlerts = session.githubAlerts.length;
+            client.write(`${JSON.stringify({ ok: true, alerts })}\n`);
+            return;
+          }
+          if (req.op === "dial-service") {
+            const live = lookupSession(frame);
+            const targetHost = String(req.host || "");
+            const targetPort = Number(req.port);
+            if (
+              !live ||
+              live.net.kind === "off" ||
+              !isServiceAllowed(live.services, targetHost, targetPort)
+            ) {
+              client.end(`${JSON.stringify({ ok: false, error: "service not allowed" })}\n`);
+              return;
+            }
+            client.off("data", onData);
+            client.pause();
+            const preface = buf;
+            buf = Buffer.alloc(0);
+            resolveAndValidateHost(live, targetHost, targetPort).then((resolved) => {
+              if (!resolved.ok || client.destroyed) {
+                if (!client.destroyed) client.end(`${JSON.stringify({ ok: false, error: resolved.reason })}\n`);
+                return;
+              }
+              const upstream = net.connect({ host: resolved.address, port: targetPort, family: resolved.family });
+              let connected = false;
+              upstream.on("error", () => {
+                if (connected) client.destroy();
+                else if (!client.destroyed) client.end(`${JSON.stringify({ ok: false, error: "service unreachable" })}\n`);
+              });
+              upstream.on("connect", () => {
+                connected = true;
+                client.write(`${JSON.stringify({ ok: true })}\n`);
+                if (preface.length > 0) upstream.write(preface);
+                client.resume();
+                client.pipe(upstream);
+                upstream.pipe(client);
+              });
+              upstream.on("close", () => client.destroy());
+              client.on("close", () => upstream.destroy());
+            });
             return;
           }
           if (req.op === "set-net") {
@@ -670,7 +872,12 @@ export async function createTemenosDaemon(options = {}) {
   // `lease` ties sessions to the ctl connection that attached them.
   async function handleHostCtl(req, lease) {
     if (req.op === "ping") {
-      return { ok: true, pid: process.pid, sessions: sessions.size };
+      return {
+        ok: true,
+        pid: process.pid,
+        sessions: sessions.size,
+        prepareRunning: Boolean(prepareChild && prepareChild.exitCode === null && prepareChild.signalCode === null),
+      };
     }
     if (req.op === "ensure-gateway") {
       await authGateway.ensure();
@@ -678,10 +885,15 @@ export async function createTemenosDaemon(options = {}) {
       return { ok: true, ...authGateway.status() };
     }
     if (req.op === "prepare") {
-      return startPrepare();
+      return startPrepare({ force: !req.ifIdle });
     }
     if (req.op === "attach") {
       if (!req.id || !req.token) throw new Error("attach needs an id and a token");
+      const prev = sessions.get(req.id);
+      const services = Array.isArray(req.services) ? req.services.map((s) => parseServiceSpec(String(s))) : [];
+      const githubRepos = Array.isArray(req.githubRepos)
+        ? [...new Set(req.githubRepos.map((r) => String(r).toLowerCase()).filter(Boolean))]
+        : [];
       const session = {
         id: req.id,
         token: req.token,
@@ -696,8 +908,12 @@ export async function createTemenosDaemon(options = {}) {
         net: parseNetPolicy(String(req.net)),
         // Sessions from before there was a choice do not send one.
         github: parseGithubAccess(req.github ?? "off"),
-        startedAt: sessions.get(req.id)?.startedAt || new Date().toISOString(),
-        web: sessions.get(req.id)?.web,
+        githubRepos,
+        githubAlerts: prev?.githubAlerts ?? [],
+        seenAlerts: prev?.seenAlerts ?? 0,
+        services,
+        startedAt: prev?.startedAt || new Date().toISOString(),
+        web: prev?.web,
         notify: lease.notify,
       };
       sessions.set(session.id, session);
@@ -745,6 +961,9 @@ export async function createTemenosDaemon(options = {}) {
           cwd: s.cwd,
           portalDir: s.portalDir,
           ports: s.web?.link.list() ?? {},
+          services: s.services.map(formatServiceSpec),
+          githubRepos: s.githubRepos,
+          githubAlerts: s.githubAlerts,
           startedAt: s.startedAt,
         })),
       };
@@ -856,6 +1075,10 @@ export async function createTemenosDaemon(options = {}) {
       ),
     );
     for (const p of Object.values(paths)) rmSync(p, { force: true });
+  }
+
+  if (keepWarm && prepareBin) {
+    startPrepare({ force: false });
   }
 
   return { paths, sessions, authGateway, close };

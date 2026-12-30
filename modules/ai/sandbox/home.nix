@@ -46,16 +46,24 @@ let
     touch "$out/.zshrc"
   '';
 
+  profile = home.home.path;
+  files = pkgs.linkFarm "temenos-files" {
+    normal = home.home-files;
+    blind = blindFiles;
+  };
+
   mkHome =
-    name: files: more:
+    name: homeFiles: more:
     pkgs.linkFarm name (
       {
-        inherit files;
-        profile = home.home.path;
+        files = homeFiles;
+        inherit profile;
       }
       // more
     );
+
+  bundle = mkHome "temenos-home" home.home-files {
+    blind = mkHome "temenos-blind-home" blindFiles { };
+  };
 in
-mkHome "temenos-home" home.home-files {
-  blind = mkHome "temenos-blind-home" blindFiles { };
-}
+lib.extendDerivation true { inherit profile files; } bundle

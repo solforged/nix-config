@@ -92,6 +92,11 @@ async function withDaemon(run, extraOptions = {}) {
     });
     req.on("end", () => {
       seen.push({ url: req.url, auth: req.headers.authorization, kv: req.headers.session_id, body });
+      if (req.url.startsWith("/other/private") && !req.headers.authorization) {
+        res.writeHead(404);
+        res.end("Not Found");
+        return;
+      }
       res.end(req.url === "/v1/usage" ? JSON.stringify(USAGE) : "upstream ok");
     });
   });
@@ -104,7 +109,13 @@ async function withDaemon(run, extraOptions = {}) {
     secureUpstream: { connect: () => net.connect(upstream.address().port, "127.0.0.1"), ready: "connect" },
     localLlmTargets: { "llama-glimmer": { host: "127.0.0.1", port: upstream.address().port } },
     resolveHost: async (host) => {
-      const known = { "tailnet.example": "100.64.0.9", "github.com": "192.0.2.1", "api.github.com": "192.0.2.1", "downloads.example": "192.0.2.1" };
+      const known = {
+        "tailnet.example": "100.64.0.9",
+        "cache.ostrich-rigel.ts.net": "100.64.0.9",
+        "github.com": "192.0.2.1",
+        "api.github.com": "192.0.2.1",
+        "downloads.example": "192.0.2.1",
+      };
       return [{ address: known[host] ?? "127.0.0.1", family: 4 }];
     },
     ...extraOptions,
@@ -389,37 +400,191 @@ test("net=off still reaches the on-device model, on its own KV session and allow
     assert.match(await ask("GET", "llama-glimmer/v1/../v1/models"), /^HTTP\/1\.1 403 /);
   }));
 
-test("GitHub gets the host's token for the session's access, and other hosts get none", () =>
+test("GitHub ro is scoped to the session repo, alerts on private cross-repo reads, and unlocks with ro:all/rw", () =>
   withDaemon(async ({ daemon, seen }) => {
+    const alerts = [];
     const wrapper = await openLines(daemon.paths.hostCtl);
-    await wrapper.call({ ...ATTACH, net: "allow:github.com,api.github.com,downloads.example", github: "ro" });
+    await wrapper.call({
+      ...ATTACH,
+      net: "allow:github.com,api.github.com,downloads.example",
+      github: "ro",
+      githubRepos: ["me/app"],
+    });
     const basic = (token) => `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
-    const ask = async (request, host) => {
+    const ask = async (request, host, method = "GET", body = "") => {
       seen.length = 0;
+      const bodyHeaders = body ? `Content-Length: ${Buffer.byteLength(body)}\r\n` : "";
       const reply = await exchange(
         daemon.paths.proxy,
-        `${SESSION}GET ${request} HTTP/1.1\r\nHost: ${host}\r\nAuthorization: token guest\r\n\r\n`,
+        `${SESSION}${method} ${request} HTTP/1.1\r\nHost: ${host}\r\nAuthorization: token guest\r\n${bodyHeaders}\r\n${body}`,
       );
       return seen[0] ? { url: seen[0].url, auth: seen[0].auth } : reply;
     };
-    const git = () => ask("http://github.com/me/app.git/info/refs?service=git-upload-pack", "github.com");
+    const git = (slug = "me/app") => ask(`http://github.com/${slug}.git/info/refs?service=git-upload-pack`, "github.com");
 
-    // As git sends it, and as gh does.
-    assert.deepEqual(await git(), { url: "/me/app.git/info/refs?service=git-upload-pack", auth: basic("read-token") });
+    // Current repo git, REST, safe identity, and scoped GraphQL all get the host read token.
+    assert.deepEqual(await git("me/app"), { url: "/me/app.git/info/refs?service=git-upload-pack", auth: basic("read-token") });
     assert.deepEqual(await ask("/user", "api.github.com"), { url: "/user", auth: "Bearer read-token" });
-    // gh follows download links to hosts that are not GitHub's.
+    const scopedGql = JSON.stringify({
+      query: "query($o: String!, $r: String!) { repository(owner: $o, name: $r) { pullRequests { nodes { number } } } }",
+      variables: { o: "me", r: "app" },
+    });
+    assert.deepEqual(await ask("/graphql", "api.github.com", "POST", scopedGql), {
+      url: "/graphql",
+      auth: "Bearer read-token",
+    });
+
+    // Public/other repos go unauthenticated (no token leaked) and downloads follow redirects cleanly.
+    assert.deepEqual(await git("other/public"), { url: "/other/public.git/info/refs?service=git-upload-pack", auth: undefined });
     assert.deepEqual(await ask("/file", "downloads.example"), { url: "/file", auth: "token guest" });
     assert.match(await ask("/user", "uploads.github.com"), /403 Blocked by temenos/);
     assert.match(await ask("/user", "tailnet.example"), /403 Blocked by temenos/);
 
+    // A private repo outside this session's scope fails unauthenticated (404) and emits an alert.
+    assert.deepEqual(await git("other/private"), { url: "/other/private.git/info/refs?service=git-upload-pack", auth: undefined });
+    const privAlert = await wrapper.next();
+    assert.equal(privAlert.event, "github-blocked");
+    assert.equal(privAlert.target, "other/private");
+    assert.equal(privAlert.status, 404);
+
+    // Account-wide endpoints and cross-repo GraphQL are blocked and alert both host and session.
+    assert.match(await ask("/user/repos", "api.github.com"), /403 Blocked by temenos/);
+    alerts.push(await wrapper.next());
+    const badGql = JSON.stringify({ query: 'query { repository(owner: "me", name: "secret") { description } }' });
+    assert.match(await ask("/graphql", "api.github.com", "POST", badGql), /403 Blocked by temenos/);
+    alerts.push(await wrapper.next());
+    assert.equal(alerts[0].event, "github-blocked");
+    assert.equal(alerts[1].target, "me/secret");
+
+    const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+    const drained = await guest.call({ op: "drain-alerts" });
+    assert.equal(drained.ok, true);
+    assert.equal(drained.alerts.length, 3);
+
+    // ro:all unlocks other repos without write access; rw upgrades to write token; off removes it.
     const host = await openLines(daemon.paths.hostCtl);
+    assert.equal((await host.call({ op: "set-github", id: "sess1", github: "ro:all" })).ok, true);
+    assert.deepEqual(await wrapper.next(), { event: "github", github: "ro:all" });
+    assert.equal((await git("other/private")).auth, basic("read-token"));
+
     assert.equal((await host.call({ op: "set-github", id: "sess1", github: "rw" })).ok, true);
     assert.deepEqual(await wrapper.next(), { event: "github", github: "rw" });
-    assert.equal((await git()).auth, basic("write-token"));
+    assert.equal((await git("me/app")).auth, basic("write-token"));
+
     await host.call({ op: "set-github", github: "off" });
-    assert.equal((await git()).auth, undefined);
-    await Promise.all([host.close(), wrapper.close()]);
+    assert.equal((await git("me/app")).auth, undefined);
+    await Promise.all([guest.close(), host.close(), wrapper.close()]);
   }));
+
+test("nix-daemon can reach the private Attic cache on 443 while sessions stay blocked", async () => {
+  const attic = net.createServer((sock) => sock.end("attic-hello"));
+  await new Promise((r) => attic.listen(0, "127.0.0.1", r));
+  const atticPort = attic.address().port;
+  try {
+    await withDaemon(
+      async ({ daemon }) => {
+        const wrapper = await openLines(daemon.paths.hostCtl);
+        await wrapper.call({ ...ATTACH, net: "open" });
+
+        // Regular session is still blocked on Tailscale IP even under net=open.
+        assert.match(await exchange(daemon.paths.proxy, SESSION, connectTo("cache.ostrich-rigel.ts.net")), /private or tailnet/);
+
+        // nix-daemon cannot bypass private filter on non-443 ports or other Tailscale hosts.
+        assert.match(
+          await exchange(daemon.paths.proxy, NIX, `CONNECT cache.ostrich-rigel.ts.net:${atticPort} HTTP/1.1\r\n\r\n`),
+          /private or tailnet/,
+        );
+        assert.match(await exchange(daemon.paths.proxy, NIX, connectTo("tailnet.example")), /private or tailnet/);
+
+        // Under llm-only, nix-daemon still passes policy + private-IP check for Attic:443.
+        const host = await openLines(daemon.paths.hostCtl);
+        await host.call({ op: "set-net", id: "sess1", net: "llm-only" });
+        const head = await new Promise((resolve, reject) => {
+          const conn = net.createConnection(daemon.paths.proxy);
+          let data = "";
+          conn.setEncoding("utf8");
+          conn.on("error", reject);
+          conn.on("connect", () => conn.write(`${NIX}${connectTo("cache.ostrich-rigel.ts.net")}`));
+          conn.on("data", (chunk) => {
+            data += chunk;
+            if (data.includes("\r\n\r\n")) {
+              conn.destroy();
+              resolve(data);
+            }
+          });
+          conn.on("close", () => resolve(data));
+        });
+        assert.doesNotMatch(head, /403/);
+
+        // Under net=off, even nix-daemon is blocked.
+        await host.call({ op: "set-net", id: "sess1", net: "off" });
+        assert.match(await exchange(daemon.paths.proxy, NIX, connectTo("cache.ostrich-rigel.ts.net")), /403 Blocked by temenos/);
+        await Promise.all([host.close(), wrapper.close()]);
+      },
+      {
+        resolveHost: async (host) => {
+          if (host === "cache.ostrich-rigel.ts.net") return [{ address: "127.0.0.1", family: 4 }];
+          return [{ address: "100.64.0.9", family: 4 }];
+        },
+      },
+    );
+  } finally {
+    attic.close();
+  }
+});
+
+test("explicit opt-in services allow host loopback TCP and HTTP while keeping other ports blocked", async () => {
+  const svc = net.createServer((sock) => {
+    sock.once("data", (d) => sock.end(`echo:${d.toString("utf8").trim()}`));
+  });
+  await new Promise((r) => svc.listen(0, "127.0.0.1", r));
+  const svcPort = svc.address().port;
+  try {
+    await withDaemon(async ({ daemon }) => {
+      const wrapper = await openLines(daemon.paths.hostCtl);
+      await wrapper.call({
+        ...ATTACH,
+        net: "llm-only",
+        services: [`localhost:${svcPort}`],
+      });
+
+      // Raw TCP dial-service works for the declared service and fails for undeclared ports.
+      const allowed = await exchange(
+        daemon.paths.guestCtrl,
+        `${SESSION}${JSON.stringify({ op: "dial-service", host: "127.0.0.1", port: svcPort })}\n`,
+        "ping\n",
+      );
+      assert.match(allowed, /\{"ok":true\}\necho:ping/);
+
+      const denied = await exchange(
+        daemon.paths.guestCtrl,
+        `${SESSION}${JSON.stringify({ op: "dial-service", host: "127.0.0.1", port: svcPort + 1 })}\n`,
+      );
+      assert.match(denied, /service not allowed/);
+
+      // CONNECT through proxy also permits host.temenos:<svcPort> while blocking other ports.
+      const connectOk = await exchange(
+        daemon.paths.proxy,
+        SESSION,
+        `CONNECT host.temenos:${svcPort} HTTP/1.1\r\n\r\n`,
+        "hello\n",
+      );
+      assert.match(connectOk, /200 Connection Established[\s\S]*echo:hello/);
+
+      // Switching net=off closes service forwarding too.
+      const host = await openLines(daemon.paths.hostCtl);
+      await host.call({ op: "set-net", id: "sess1", net: "off" });
+      const airgapped = await exchange(
+        daemon.paths.guestCtrl,
+        `${SESSION}${JSON.stringify({ op: "dial-service", host: "127.0.0.1", port: svcPort })}\n`,
+      );
+      assert.match(airgapped, /service not allowed/);
+      await Promise.all([host.close(), wrapper.close()]);
+    });
+  } finally {
+    svc.close();
+  }
+});
 
 test("a restricted VM leaves the Nix downloads of other VMs alone", () =>
   withDaemon(async ({ daemon }) => {
@@ -450,6 +615,11 @@ test("a session can give up GitHub access but not take more", () =>
     const wrapper = await openLines(daemon.paths.hostCtl);
     await wrapper.call({ ...ATTACH, net: "open", github: "ro" });
     const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+    assert.deepEqual(await guest.call({ op: "set-github", github: "ro:all" }), {
+      ok: false,
+      requiresHostConfirm: true,
+      github: "ro",
+    });
     assert.deepEqual(await guest.call({ op: "set-github", github: "rw" }), {
       ok: false,
       requiresHostConfirm: true,
@@ -561,6 +731,43 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
     await daemon.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("keepWarm triggers prepare on startup and ifIdle leaves a running prepare alone", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tmns-warm-"));
+  const countFile = join(dir, "count.txt");
+  const fakePrepare = join(dir, "fake-temenos");
+  writeFileSync(
+    fakePrepare,
+    `#!/bin/sh
+echo x >> ${JSON.stringify(countFile)}
+sleep 0.4
+`,
+  );
+  chmodSync(fakePrepare, 0o755);
+
+  await withDaemon(
+    async ({ daemon }) => {
+      const host = await openLines(daemon.paths.hostCtl);
+      // Startup already kicked off prepare; ifIdle must not kill and restart it.
+      const res = await host.call({ op: "prepare", ifIdle: true });
+      assert.equal(res.ok, true);
+      assert.equal(res.started, false);
+      assert.equal(res.running, true);
+      for (let i = 0; i < 40; i++) {
+        try {
+          if (readFileSync(countFile, "utf8").trim().length > 0) break;
+        } catch {
+          // Wait for startup script to write.
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.equal(readFileSync(countFile, "utf8").trim().split("\n").length, 1);
+      await host.close();
+    },
+    { logDir: join(dir, "logs"), prepareBin: fakePrepare, keepWarm: true },
+  );
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("prepare op runs the configured prepare binary asynchronously and logs output", async () => {

@@ -30,9 +30,13 @@
 
 `temenos net {{llm-only|off|open}} {{session-id}}`
 
-- Let one running session push and open pull requests, or take that back:
+- Let one running session read all private repos, push and open pull requests, or take that back:
 
-`temenos github {{rw|ro|off}} {{session-id}}`
+`temenos github {{ro:all|rw|ro|off}} {{session-id}}`
+
+- Forward an explicit host or tailnet service (such as a local database) into the session:
+
+`omp --service={{localhost:5432}}`
 
 - Bring a file into the active session:
 

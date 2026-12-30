@@ -6,7 +6,12 @@ import { chmodSync, mkdirSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
 
-const DAEMON_SOCKETS = { proxy: "v.sock_3128", gateway: "v.sock_4000", ctrl: "v.sock_4001" };
+const DAEMON_SOCKETS = {
+  proxy: "v.sock_3128",
+  gateway: "v.sock_4000",
+  ctrl: "v.sock_4001",
+  bulla: "v.sock_4002",
+};
 
 // Any web page can send requests to a port on this machine, so the model gateway asks for a
 // secret in front of the path. Returns the request without it, or null if it is missing.

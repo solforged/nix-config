@@ -9,6 +9,15 @@ import net from "node:net";
 
 const CTL_SOCK = process.env.TEMENOS_CTL_SOCK;
 const PORTS_SOCK = process.env.TEMENOS_PORTS_SOCK;
+const SERVICES = (() => {
+  try {
+    const parsed = JSON.parse(process.env.TEMENOS_SERVICES || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+})();
+const SERVICE_PORTS = new Set(SERVICES.map((s) => Number(s.localPort || s.port)).filter(Boolean));
 const LISTEN = "0A";
 // Listening addresses as /proc spells them, and where to reach each.
 const TABLES = {
@@ -35,7 +44,8 @@ function listeningPorts() {
       if (state !== LISTEN) continue;
       const [address, port] = local.split(":");
       const target = hosts[address];
-      if (target && !found.has(parseInt(port, 16))) found.set(parseInt(port, 16), target);
+      const portNum = parseInt(port, 16);
+      if (target && !SERVICE_PORTS.has(portNum) && !found.has(portNum)) found.set(portNum, target);
     }
   }
   return found;
@@ -110,7 +120,49 @@ function connect() {
   });
 }
 
+function startServiceForwarders() {
+  for (const svc of SERVICES) {
+    const localPort = Number(svc.localPort || svc.port);
+    const server = net.createServer({ pauseOnConnect: true }, (client) => {
+      client.on("error", () => {});
+      const tunnel = net.createConnection(CTL_SOCK);
+      let buf = Buffer.alloc(0);
+      tunnel.on("error", () => client.destroy());
+      tunnel.on("connect", () => {
+        tunnel.write(`${JSON.stringify({ op: "dial-service", host: svc.host, port: svc.port })}\n`);
+      });
+      const onReply = (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        const idx = buf.indexOf(0x0a);
+        if (idx === -1) return;
+        tunnel.off("data", onReply);
+        let reply;
+        try {
+          reply = JSON.parse(buf.subarray(0, idx).toString("utf8"));
+        } catch {
+          client.destroy();
+          tunnel.destroy();
+          return;
+        }
+        if (!reply?.ok) {
+          client.destroy();
+          tunnel.destroy();
+          return;
+        }
+        const rest = buf.subarray(idx + 1);
+        if (rest.length > 0) client.write(rest);
+        client.resume();
+        join(client, tunnel);
+      };
+      tunnel.on("data", onReply);
+    });
+    server.on("error", () => {});
+    server.listen({ host: "127.0.0.1", port: localPort });
+  }
+}
+
 rmSync(PORTS_SOCK, { force: true });
+startServiceForwarders();
 net
   .createServer((question) => {
     question.on("error", () => {});

@@ -48,6 +48,37 @@ let
     '';
   };
 
+  # Runs as root over vsock SSH. Only the host holds the authorized key.
+  rootSshScript = guestPkgs.writeShellApplication {
+    name = "temenos-root-ssh";
+    runtimeInputs = [
+      vm.config.nix.package
+      guestPkgs.coreutils
+    ];
+    text = ''
+      case "''${SSH_ORIGINAL_COMMAND:-}" in
+        "" | "nix-daemon --stdio")
+          exec nix-daemon --stdio
+          ;;
+        ${lib.optionalString (!hostIsDarwin) ''
+          "register-ro-paths")
+            # Linux hosts share /nix/store read-only at /nix/.ro-store, so registering
+            # paths in the guest DB avoids copying multi-gigabyte closures into nix-rw.img.
+            [ -d /nix/.ro-store ] || { echo "temenos-root-ssh: missing /nix/.ro-store" >&2; exit 1; }
+            exec nix-store --load-db
+            ;;
+        ''}
+        *)
+          echo "temenos-root-ssh: refused command" >&2
+          exit 1
+          ;;
+      esac
+    '';
+  };
+
+  nixRwSizeMb = 49152;
+  cacheSizeMb = 131072;
+
   mountSharesScript = guestPkgs.writeShellApplication {
     name = "temenos-mount-shares";
     runtimeInputs = [
@@ -55,7 +86,7 @@ let
       guestPkgs.util-linux
     ];
     text = ''
-      mkdir -p /host/{config,portal,sessions,shared-sessions,src,checkouts,wiki,ovnfs-git,ovnfs-bases,git-objects,work,fonts,system-fonts}
+      mkdir -p /host/{config,portal,sessions,shared-sessions,src,checkouts,wiki,ovnfs-git,ovnfs-bases,git-objects,work,fonts,system-fonts,user-fonts}
       mkdir -p /run/temenos
       chown root:users /run/temenos
       chmod 0755 /run/temenos
@@ -81,7 +112,7 @@ let
       for tag in shared-sessions src checkouts wiki ovnfs-git ovnfs-bases git-objects work; do
         mount -t virtiofs "$tag" "/host/$tag" 2>/dev/null || true
       done
-      for tag in fonts system-fonts; do
+      for tag in fonts system-fonts user-fonts; do
         mount -t virtiofs -o ro "$tag" "/host/$tag" 2>/dev/null || true
       done
     '';
@@ -136,7 +167,7 @@ let
           # Nix builds run outside the sessions that ask for them.
           services.nix-daemon.serviceConfig.Slice = "nix.slice";
           slices.nix.sliceConfig = {
-            CPUWeight = 20; # sessions have 100
+            CPUWeight = 50; # sessions have 100
             MemoryMax = "60%";
           };
         };
@@ -174,15 +205,15 @@ let
               mountPoint = "/nix/.rw-store";
               image = "nix-rw.img";
               label = "nix-rw";
-              # The session home alone is ~4 GiB, and Nix keeps 3 GiB free before
-              # collecting; the writable layer needs room on Linux too.
-              size = 16384;
+              # Sparse image with enough headroom for temenos-profile plus multiple
+              # Linux project devShells without triggering Nix auto-GC loops.
+              size = nixRwSizeMb;
             }
             {
               mountPoint = "/cache";
               image = "cache.img";
               label = "temenos-cache";
-              size = 131072;
+              size = cacheSizeMb;
             }
           ];
         };
@@ -225,11 +256,15 @@ let
             # namespace, where every project and the wiki are mounted.
             sandbox = true;
             trusted-users = [ "root" ];
+            connect-timeout = 5;
+            fallback = true;
             substituters = [
+              "https://cache.ostrich-rigel.ts.net/fleet"
               "https://cache.nixos.org"
               "https://cache.numtide.com"
             ];
             trusted-public-keys = [
+              "fleet:essECmO3gV9XuCHsAGQOMJ+dmy6cfPX2/6uORqvgFxU="
               "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
               "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
             ];
@@ -258,12 +293,17 @@ let
           promptInit = "";
         };
 
-        # Sessions see the host's own fonts at their usual paths. These stand in for the ones
-        # a Mac or a web page takes for granted; Liberation has the metrics of Arial, Times
-        # New Roman, and Courier New.
+        # Sessions see workstation fonts plus dereferenced copies of the host's own
+        # installed fonts at /run/temenos-fonts, so headless Chromium screenshots match
+        # the workstation without dangling host /nix/store symlinks.
         fonts = {
           packages = with guestPkgs; [
+            dejavu_fonts
+            geist-font
+            inter
+            ioskeley-mono.term
             liberation_ttf
+            nerd-fonts.symbols-only
             noto-fonts
             noto-fonts-cjk-sans
             noto-fonts-cjk-serif
@@ -272,6 +312,8 @@ let
           fontconfig = {
             defaultFonts = {
               sansSerif = [
+                "Geist"
+                "Inter"
                 "Liberation Sans"
                 "Noto Sans"
               ];
@@ -279,13 +321,18 @@ let
                 "Liberation Serif"
                 "Noto Serif"
               ];
-              monospace = [ "Liberation Mono" ];
+              monospace = [
+                "Ioskeley Mono Term"
+                "Symbols Nerd Font"
+                "Liberation Mono"
+              ];
               emoji = [ "Noto Color Emoji" ];
             };
             localConf = ''
               <?xml version="1.0"?>
               <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
               <fontconfig>
+                <dir>/run/temenos-fonts</dir>
                 <dir>~/Library/Fonts</dir>
                 <dir>/Library/Fonts</dir>
               </fontconfig>
@@ -332,9 +379,9 @@ let
             ClientAliveInterval 5
             ClientAliveCountMax 9
 
-            # The host delivers store paths. Only it has the key.
+            # The host delivers or registers store paths. Only it has the key.
             Match User root
-              ForceCommand ${lib.getExe' vm.config.nix.package "nix-daemon"} --stdio
+              ForceCommand ${lib.getExe rootSshScript}
               PermitTTY no
           '';
 
@@ -377,6 +424,9 @@ let
             HTTP_PROXY = "http://127.0.0.1:3129";
             HTTPS_PROXY = "http://127.0.0.1:3129";
             NO_PROXY = "127.0.0.1,localhost";
+            http_proxy = "http://127.0.0.1:3129";
+            https_proxy = "http://127.0.0.1:3129";
+            no_proxy = "127.0.0.1,localhost";
           };
 
           temenos-mounts = {
@@ -486,6 +536,10 @@ let
       mem
       cmdline
       ;
+    disks = {
+      nixRwMb = nixRwSizeMb;
+      cacheMb = cacheSizeMb;
+    };
     kernel = kernelPath;
     initrd = cfg.initrdPath;
     storeDisk = if cfg.storeOnDisk then "${cfg.storeDisk}" else null;

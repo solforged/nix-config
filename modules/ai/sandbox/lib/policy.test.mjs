@@ -8,20 +8,25 @@ import {
   DEFAULT_CONFIG,
   deniedOverlap,
   formatNetPolicy,
+  formatServiceSpec,
   githubAccess,
   hostOnlyOption,
+  isAccessEscalation,
   isBlockedIp,
   isHostAllowed,
-  isAccessEscalation,
   isNetEscalation,
   isOmpSubcommand,
+  isServiceAllowed,
+  isTrustedNixPrivateHost,
   mergePolicy,
   needsRestart,
   nixEgressPolicy,
   parseCliArgs,
+  parseGithubAccess,
   parseNetPolicy,
   parseProjectConfig,
   parseReload,
+  parseServiceSpec,
   planMounts,
   sessionBucket,
 } from "./policy.mjs";
@@ -84,7 +89,11 @@ test("net policy parsing, matching, and escalation ordering", () => {
   assert.equal(isAccessEscalation("rw", "off"), false);
   assert.equal(isAccessEscalation("ro", "off"), false);
   assert.equal(isAccessEscalation("off", "ro"), true);
+  assert.equal(isAccessEscalation("ro", "ro:all"), true);
+  assert.equal(isAccessEscalation("ro:all", "ro"), false);
+  assert.equal(isAccessEscalation("ro:all", "rw"), true);
   assert.equal(isAccessEscalation("ro", "rw"), true);
+  assert.equal(parseGithubAccess("ro:all"), "ro:all");
 });
 
 test("project config refuses characters that could hide a setting from approval", () => {
@@ -218,14 +227,19 @@ test("the shared Nix daemon is never a way around a restricted session", () => {
   for (const mix of [[open, llm], [open, off], [llm]]) {
     assert.equal(isHostAllowed(nixEgressPolicy(mix), "api.github.com"), false);
     assert.equal(isHostAllowed(nixEgressPolicy(mix), "cache.nixos.org"), true);
+    assert.equal(isHostAllowed(nixEgressPolicy(mix), "cache.ostrich-rigel.ts.net"), true);
   }
+  assert.equal(isTrustedNixPrivateHost("cache.ostrich-rigel.ts.net", 443), true);
+  assert.equal(isTrustedNixPrivateHost("cache.ostrich-rigel.ts.net", 80), false);
+  assert.equal(isTrustedNixPrivateHost("nineveh.ostrich-rigel.ts.net", 443), false);
 });
 
 test("a session started again from its access flags has the same access", () => {
   const add = [{ path: "/Users/me/src/a b", mode: "rw" }, { path: "/Users/me/notes.md", mode: "ro" }];
+  const services = [parseServiceSpec("localhost:5432"), parseServiceSpec("15433:amarna.ostrich-rigel.ts.net:5432")];
   for (const access of [
-    { memory: "off", net: parseNetPolicy("llm-only"), github: "off", scope: "cwd", isolated: true, darwin: false, add: [] },
-    { memory: "rw", net: parseNetPolicy("allow:a.com,b.com"), github: "ro", scope: "src", isolated: false, darwin: true, add },
+    { memory: "off", net: parseNetPolicy("llm-only"), github: "off", scope: "cwd", isolated: true, darwin: false, add: [], services: [] },
+    { memory: "rw", net: parseNetPolicy("allow:a.com,b.com"), github: "ro:all", scope: "src", isolated: false, darwin: true, add, services },
   ]) {
     const { opts } = parseCliArgs(["omp", ...accessFlags(access), "--restore", "chat"]);
     assert.deepEqual(opts.ompArgs, ["--restore", "chat"]);
@@ -237,6 +251,32 @@ test("a session started again from its access flags has the same access", () => 
       assert.deepEqual(mergePolicy(DEFAULT_CONFIG, project, opts), { ...access, cow: false });
     }
   }
+});
+
+test("service specs normalize localhost, validate ports, and merge cleanly", () => {
+  const local = parseServiceSpec("localhost:5432");
+  assert.deepEqual(local, { host: "127.0.0.1", port: 5432, localPort: 5432 });
+  assert.equal(formatServiceSpec(local), "127.0.0.1:5432");
+  assert.equal(isServiceAllowed([local], "host.temenos", 5432), true);
+  assert.equal(isServiceAllowed([local], "127.0.0.1", 5433), false);
+
+  const mapped = parseServiceSpec("15432:nineveh.ostrich-rigel.ts.net:5432");
+  assert.deepEqual(mapped, { host: "nineveh.ostrich-rigel.ts.net", port: 5432, localPort: 15432 });
+  assert.equal(formatServiceSpec(mapped), "15432:nineveh.ostrich-rigel.ts.net:5432");
+  assert.equal(isServiceAllowed([mapped], "nineveh.ostrich-rigel.ts.net", 5432), true);
+
+  const ipv6 = parseServiceSpec("[::1]:6379");
+  assert.deepEqual(ipv6, { host: "::1", port: 6379, localPort: 6379 });
+  assert.equal(formatServiceSpec(ipv6), "[::1]:6379");
+
+  for (const bad of ["localhost", "localhost:0", "localhost:99999", "localhost:3128", "8766:localhost:5432", "bad host:80"]) {
+    assert.throws(() => parseServiceSpec(bad), bad);
+  }
+
+  const project = parseProjectConfig('services = ["localhost:5432"]');
+  const cli = parseCliArgs(["--service=127.0.0.1:5432", "--allow-service=amarna.ostrich-rigel.ts.net:8080"]).opts;
+  const merged = mergePolicy(DEFAULT_CONFIG, project, cli);
+  assert.equal(merged.services.length, 2);
 });
 
 test("GitHub is read-only by default, and an isolated session starts without it", () => {

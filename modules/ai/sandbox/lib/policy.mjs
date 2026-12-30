@@ -10,12 +10,13 @@ export const DEFAULT_CONFIG = Object.freeze({
   scope: "cwd",
   memory: "rw",
   net: Object.freeze({ kind: "open" }),
-  // Read-only, except that an isolated session starts without; see githubAccess().
+  // Repo-scoped read-only, except that an isolated session starts without; see githubAccess().
   github: undefined,
   cow: false,
   isolated: false,
   darwin: false,
   add: Object.freeze([]),
+  services: Object.freeze([]),
 });
 
 export function parseScope(raw) {
@@ -30,8 +31,8 @@ export function parseMemoryMode(raw) {
 }
 
 export function parseGithubAccess(raw) {
-  if (raw === "rw" || raw === "ro" || raw === "off") return raw;
-  throw new Error(`invalid GitHub access "${raw}" (expected "rw", "ro", or "off")`);
+  if (raw === "rw" || raw === "ro:all" || raw === "ro" || raw === "off") return raw;
+  throw new Error(`invalid GitHub access "${raw}" (expected "rw", "ro:all", "ro", or "off")`);
 }
 
 // An isolated session sees one directory and nothing else of the user's, unless told to.
@@ -90,11 +91,12 @@ export function blindPolicy(cli) {
     isolated: true,
     blind: cli.blind,
     add: cli.add,
+    services: cli.services ?? [],
   };
 }
 
-// Memory and GitHub access have the same levels.
-const ACCESS_RANK = { off: 0, ro: 1, rw: 2 };
+// Memory and GitHub access share an ordered rank (`off < ro < ro:all < rw`).
+const ACCESS_RANK = { off: 0, ro: 1, "ro:all": 2, rw: 3 };
 const NET_RANK = { off: 0, "llm-only": 1, allowlist: 2, open: 3 };
 
 export function isAccessEscalation(fromMode, toMode) {
@@ -140,7 +142,72 @@ export function isHostAllowed(policy, host) {
 }
 
 // Hosts the guest's Nix daemon may reach while any session is restricted.
-const NIX_CACHE_HOSTS = ["cache.nixos.org", "cache.numtide.com"];
+export const NIX_TRUSTED_PRIVATE_HOSTS = Object.freeze(["cache.ostrich-rigel.ts.net"]);
+const NIX_CACHE_HOSTS = [...NIX_TRUSTED_PRIVATE_HOSTS, "cache.nixos.org", "cache.numtide.com"];
+
+export function isTrustedNixPrivateHost(host, port = 443) {
+  const normalized = String(host || "").trim().toLowerCase().replace(/\.+$/, "");
+  return port === 443 && NIX_TRUSTED_PRIVATE_HOSTS.includes(normalized);
+}
+
+const RESERVED_SERVICE_PORTS = new Set([3128, 8766]);
+
+function normalizeServiceHost(raw) {
+  const h = raw.trim().toLowerCase().replace(/\.+$/, "");
+  if (h === "localhost" || h === "host.temenos") return "127.0.0.1";
+  return h;
+}
+
+// Parses an explicit host or tailnet service grant (`host:port` or `localPort:host:port`,
+// with `[ipv6]:port` for IPv6 literals).
+export function parseServiceSpec(raw) {
+  const text = String(raw || "").trim();
+  let localPort;
+  let rest = text;
+  const leading = /^(\d+):(.+)$/.exec(rest);
+  if (leading && leading[2].includes(":")) {
+    localPort = Number(leading[1]);
+    rest = leading[2];
+  }
+  let host;
+  let portStr;
+  if (rest.startsWith("[")) {
+    const close = rest.indexOf("]:");
+    if (close === -1) throw new Error(`invalid service spec "${raw}" (expected [host]:port)`);
+    host = rest.slice(1, close).toLowerCase();
+    portStr = rest.slice(close + 2);
+    if (net.isIP(host) !== 6) throw new Error(`invalid IPv6 host in service spec "${raw}"`);
+  } else {
+    const idx = rest.lastIndexOf(":");
+    if (idx <= 0) throw new Error(`invalid service spec "${raw}" (expected host:port)`);
+    host = normalizeServiceHost(rest.slice(0, idx));
+    portStr = rest.slice(idx + 1);
+    if (!net.isIP(host) && !/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(host)) {
+      throw new Error(`invalid host in service spec "${raw}"`);
+    }
+  }
+  if (!/^\d+$/.test(portStr)) throw new Error(`invalid port in service spec "${raw}"`);
+  const port = Number(portStr);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`invalid port in service spec "${raw}"`);
+  }
+  const bound = localPort ?? port;
+  if (!Number.isInteger(bound) || bound < 1 || bound > 65535 || RESERVED_SERVICE_PORTS.has(bound)) {
+    throw new Error(`invalid local port ${bound} in service spec "${raw}"`);
+  }
+  return { host, port, localPort: bound };
+}
+
+export function formatServiceSpec({ host, port, localPort }) {
+  const addr = host.includes(":") ? `[${host}]` : host;
+  return localPort && localPort !== port ? `${localPort}:${addr}:${port}` : `${addr}:${port}`;
+}
+
+export function isServiceAllowed(services, host, port) {
+  if (!Array.isArray(services) || services.length === 0) return false;
+  const targetHost = normalizeServiceHost(String(host || "").replace(/^\[|\]$/g, ""));
+  return services.some((s) => normalizeServiceHost(s.host) === targetHost && s.port === port);
+}
 
 // One Nix daemon serves every session, so a build must not be a way around a
 // restricted session's policy: anything short of "all open" gets binary caches only.
@@ -435,6 +502,10 @@ export function parseProjectConfig(text) {
         if (!Array.isArray(value)) throw new Error("add must be a string array");
         out.add = value.map((v) => parseAddSpec(String(v)));
         break;
+      case "services":
+        if (!Array.isArray(value)) throw new Error("services must be a string array");
+        out.services = value.map((v) => parseServiceSpec(String(v)));
+        break;
       default:
         throw new Error(`unknown config key "${key}"`);
     }
@@ -491,6 +562,7 @@ function parseLaunch(argv, asOmp) {
     darwin: undefined,
     blind: undefined,
     add: [],
+    services: [],
     ompArgs: [],
   };
 
@@ -538,6 +610,14 @@ function parseLaunch(argv, asOmp) {
       opts.add.push(parseAddSpec(val));
     } else if (arg.startsWith("--add=")) {
       opts.add.push(parseAddSpec(arg.slice("--add=".length)));
+    } else if (arg === "--service" || arg === "--allow-service") {
+      const val = argv[++i];
+      if (!val) throw new Error(`${arg} requires host:port`);
+      opts.services.push(parseServiceSpec(val));
+    } else if (arg.startsWith("--service=")) {
+      opts.services.push(parseServiceSpec(arg.slice("--service=".length)));
+    } else if (arg.startsWith("--allow-service=")) {
+      opts.services.push(parseServiceSpec(arg.slice("--allow-service=".length)));
     } else if (arg === "--cwd" || arg.startsWith("--cwd=")) {
       opts.cwd = arg === "--cwd" ? argv[++i] : arg.slice("--cwd=".length);
     } else if (arg === "--add-dir" || arg.startsWith("--add-dir=")) {
@@ -556,7 +636,7 @@ function parseLaunch(argv, asOmp) {
 
 // The flags that start a session again with exactly the access it has now. They are all
 // spelled out, so a default or project setting that changes later cannot widen it.
-export function accessFlags({ memory, net, github, scope, isolated, darwin, blind, add }) {
+export function accessFlags({ memory, net, github, scope, isolated, darwin, blind, add, services = [] }) {
   return [
     `--memory=${memory}`,
     `--net=${formatNetPolicy(net)}`,
@@ -565,7 +645,20 @@ export function accessFlags({ memory, net, github, scope, isolated, darwin, blin
     ...(blind ? [`--blind=${blind}`] : isolated ? ["--isolated"] : []),
     ...(darwin ? ["--darwin"] : []),
     ...add.map(({ path, mode }) => `--add=${path}:${mode}`),
+    ...services.map((svc) => `--service=${formatServiceSpec(svc)}`),
   ];
+}
+
+function dedupServices(list) {
+  const seen = new Set();
+  const out = [];
+  for (const svc of list) {
+    const key = `${svc.localPort}:${svc.host}:${svc.port}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(svc);
+  }
+  return out;
 }
 
 export function mergePolicy(base, projectOverrides, cliOverrides) {
@@ -578,5 +671,10 @@ export function mergePolicy(base, projectOverrides, cliOverrides) {
     isolated: cliOverrides.isolated ?? projectOverrides.isolated ?? base.isolated,
     darwin: cliOverrides.darwin ?? projectOverrides.darwin ?? base.darwin,
     add: [...(base.add || []), ...(projectOverrides.add || []), ...(cliOverrides.add || [])],
+    services: dedupServices([
+      ...(base.services || []),
+      ...(projectOverrides.services || []),
+      ...(cliOverrides.services || []),
+    ]),
   };
 }

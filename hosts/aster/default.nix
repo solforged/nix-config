@@ -8,7 +8,11 @@
   ];
 
   my = {
-    ai.local.parakeet.enable = true;
+    ai = {
+      local.parakeet.enable = true;
+      # Start the warm VM on demand on the laptop rather than pre-booting at login.
+      sandbox.keepWarm = false;
+    };
     autoUpdate.enable = true;
     darwin.power.alwaysOn = "ac";
     lanRestoreSsh.enable = true;

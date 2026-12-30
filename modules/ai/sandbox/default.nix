@@ -73,6 +73,7 @@ let
       TEMENOS_GH_BIN = lib.getExe pkgs.gh;
       TEMENOS_LOG_DIR = config.hm.xdg.stateHome;
       TEMENOS_PREPARE_BIN = "/etc/profiles/per-user/${host.user}/bin/temenos";
+      TEMENOS_KEEP_WARM = lib.boolToString cfg.keepWarm;
     }
     // lib.optionalAttrs (ompPkg != null) {
       TEMENOS_OMP_BIN = lib.getExe ompPkg;
@@ -149,8 +150,11 @@ let
       TEMENOS_AGENTS = "${aiCfg.instructions}";
       TEMENOS_GUEST_IMAGE = builtins.unsafeDiscardStringContext guest.bundle.outPath;
       TEMENOS_GUEST_IMAGE_DRV = keepDrv guest.bundle;
-      TEMENOS_GUEST_HOME = builtins.unsafeDiscardStringContext guestHome.outPath;
-      TEMENOS_GUEST_HOME_DRV = keepDrv guestHome;
+      TEMENOS_GUEST_PROFILE = builtins.unsafeDiscardStringContext guestHome.profile.outPath;
+      TEMENOS_GUEST_PROFILE_DRV = keepDrv guestHome.profile;
+      TEMENOS_GUEST_FILES = builtins.unsafeDiscardStringContext guestHome.files.outPath;
+      TEMENOS_GUEST_FILES_DRV = keepDrv guestHome.files;
+      TEMENOS_KEEP_WARM = lib.boolToString cfg.keepWarm;
       TEMENOS_VCPU = toString cfg.vcpu;
       TEMENOS_MEM = toString cfg.mem;
     }
@@ -199,7 +203,8 @@ let
   };
 
   guestOutPath = builtins.unsafeDiscardStringContext guest.bundle.outPath;
-  guestHomeOutPath = builtins.unsafeDiscardStringContext guestHome.outPath;
+  guestProfileOutPath = builtins.unsafeDiscardStringContext guestHome.profile.outPath;
+  guestFilesOutPath = builtins.unsafeDiscardStringContext guestHome.files.outPath;
 
   triggerPrepareBin = pkgs.writeShellApplication {
     name = "temenos-trigger-prepare";
@@ -209,9 +214,11 @@ let
     ];
     text = ''
       guest_link=${lib.escapeShellArg "${config.hm.xdg.stateHome}/temenos/guest"}
-      home_link=${lib.escapeShellArg "${config.hm.xdg.stateHome}/temenos/home"}
+      profile_link=${lib.escapeShellArg "${config.hm.xdg.stateHome}/temenos/profile"}
+      files_link=${lib.escapeShellArg "${config.hm.xdg.stateHome}/temenos/files"}
       if [ "$(readlink "$guest_link" 2>/dev/null || true)" = ${lib.escapeShellArg guestOutPath} ] &&
-        [ "$(readlink "$home_link" 2>/dev/null || true)" = ${lib.escapeShellArg guestHomeOutPath} ]; then
+        [ "$(readlink "$profile_link" 2>/dev/null || true)" = ${lib.escapeShellArg guestProfileOutPath} ] &&
+        [ "$(readlink "$files_link" 2>/dev/null || true)" = ${lib.escapeShellArg guestFilesOutPath} ]; then
         exit 0
       fi
       exec node -e '
@@ -264,8 +271,16 @@ in
       default = host.isDarwin;
       defaultText = lib.literalExpression "host.isDarwin";
       description = ''
-        Whether `omp` starts in the sandbox, with `omp-host` for running it directly. Off on
-        NixOS until the cloud-hypervisor guest has been booted on real hardware.
+        Whether `omp` starts in the sandbox, with `omp-host` for running it directly.
+      '';
+    };
+
+    keepWarm = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Whether temenos-daemon proactively boots and seeds the warm microVM at login
+        and after switches. Disable on laptops to start the VM on demand instead.
       '';
     };
 

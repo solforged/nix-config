@@ -36,6 +36,7 @@ import { homedir, platform } from "node:os";
 import { basename, dirname, join, parse, relative, resolve } from "node:path";
 import { findDependencyDirs } from "./deps.mjs";
 import { findNestedGit, includedConfigs, submoduleGitDirs } from "./git-dirs.mjs";
+import { parseGithubRepoUrl } from "./github.mjs";
 import { escapePath, PasteFilter, pastedPaths } from "./paste.mjs";
 import { WEB_PORTS } from "./ports.mjs";
 import { startRelays } from "./relay.mjs";
@@ -48,6 +49,7 @@ import {
   DEFAULT_CONFIG,
   deniedOverlap,
   formatNetPolicy,
+  formatServiceSpec,
   githubAccess,
   hostOnlyOption,
   isAccessEscalation,
@@ -81,16 +83,24 @@ const NATIVE_CACHES_DIR = join(STATE_DIR, "darwin-caches");
 const NATIVE_PROFILES_DIR = join(STATE_DIR, "darwin-profiles");
 const HOST_SESSIONS_DIR = join(HOME, ".omp", "agent", "sessions");
 const VMS_DIR = join(STATE_DIR, "vms");
+const FONTS_MIRROR_DIR = join(STATE_DIR, "fonts");
 const DISKS = ["nix-rw.img", "cache.img"];
 const GUEST_LINK = join(STATE_DIR, "guest");
-const HOME_LINK = join(STATE_DIR, "home");
-// A Nix disk that holds the image's session home and nothing else, for isolated VMs.
+const PROFILE_LINK = join(STATE_DIR, "profile");
+const FILES_LINK = join(STATE_DIR, "files");
+// A Nix disk that holds the image's session programs and nothing else, for isolated VMs.
 const SEEDS_DIR = join(STATE_DIR, "seeds");
-// The image and session home this CLI was built with, and the flake source that builds them.
+// The image, programs, and dotfiles this CLI was built with, and the drvs that build them.
 const GUEST_IMAGE = process.env.TEMENOS_GUEST_IMAGE || "";
 const GUEST_IMAGE_DRV = process.env.TEMENOS_GUEST_IMAGE_DRV || "";
-const GUEST_HOME = process.env.TEMENOS_GUEST_HOME || "";
-const GUEST_HOME_DRV = process.env.TEMENOS_GUEST_HOME_DRV || "";
+const GUEST_PROFILE = process.env.TEMENOS_GUEST_PROFILE || "";
+const GUEST_PROFILE_DRV = process.env.TEMENOS_GUEST_PROFILE_DRV || "";
+const GUEST_FILES = process.env.TEMENOS_GUEST_FILES || "";
+const GUEST_FILES_DRV = process.env.TEMENOS_GUEST_FILES_DRV || "";
+const KEEP_WARM = process.env.TEMENOS_KEEP_WARM === "true";
+const DEFAULT_NIX_RW_MB = 49152;
+const DEFAULT_CACHE_MB = 131072;
+const FONT_EXT_RE = /\.(ttf|otf|ttc|otc|woff2?|dfont)$/i;
 const SRC = join(HOME, "src");
 const CHECKOUTS = join(HOME, "checkouts");
 const OVNFS_STATE = join(HOME, ".local", "state", "ovnfs");
@@ -126,13 +136,13 @@ const RELOAD_EXIT_CODE = 42;
 // which projects use themselves.
 const SESSION_GATEWAY_PORT = 8766;
 const GIT_NOTE = `Every Git repository that was in the project when the session started has read-only settings and hooks. Commands that change those fail there (\`git config\`, \`git remote add\`, \`git push -u\`), and so does deleting such a repository: ask the user to do it.`;
-const GITHUB_NOTE = `\`gh\` and \`git\` reach GitHub as the user, through the user's machine. \`$TEMENOS_GITHUB\` says how far at the start of the session: with "ro" they can read, private repositories included, and any write fails with a 403 or "Resource not accessible". When you need to push, open a pull request, or comment, say so and ask the user to type \`/temenos github rw\`. Commits here are unsigned, and repositories that require signed pushes refuse them: leave those for the user to sign and push.`;
-const DEV_SHELL_NOTE = `The project's dev shell is already loaded when it has an \`.envrc\`, and \`direnv exec . <cmd>\` works without approval. Use it after you change the flake.`;
+const GITHUB_NOTE = `\`gh\` and \`git\` reach GitHub as the user, through the user's machine. \`$TEMENOS_GITHUB\` says how far at the start of the session: with "ro" they can read this repository (public repositories still work unauthenticated; reading a different private repository needs \`/temenos github ro:all\`), and any write fails with a 403 or "Resource not accessible". When you need to push, open a pull request, or comment, say so and ask the user to type \`/temenos github rw\`. Commits stay unsigned by default; when signing is requested, \`git sign\` / \`bulla git-sign\` routes through the host's Bulla approval bridge.`;
+const DEV_SHELL_NOTE = `The project's cached dev shell loads automatically when it has an \`.envrc\`, refreshes in the background without blocking startup, and \`direnv exec . <cmd>\` works without approval after flake changes.`;
 const SCOPE_NOTE = `Of the user's projects you see only this one and those they added. When you need another, say what for and ask the user to type \`/add-dir ~/src/<name>\`: they decide whether you can read it or also change it. The conversation goes on afterwards.`;
 const VM_NOTES = [
   `This session runs in a sandbox on the user's machine. While its network policy is "open", a web server listening on one of these ports opens in the user's browser at the same localhost address: ${WEB_PORTS}. Use one of them for anything the user should see, and give them the plain link. Other ports stay inside the sandbox. If the port is already in use on the user's machine, you are told which one replaces it there.`,
   `Installed dependencies are separate here: each \`node_modules\` and \`.venv\` in the project is the sandbox's own Linux copy, kept between sessions, and the user's machine has its own that you cannot see. A new copy starts empty, so run the project's install command (\`bun install\`, \`npm ci\`, \`uv sync\`) when something is missing. These directories are mount points: empty one with \`find node_modules -mindepth 1 -delete\`, because removing the directory itself fails. When you change which dependencies a project uses, tell the user to run the install on their machine too. Cargo builds into \`$CARGO_TARGET_DIR\`, not \`target\`.`,
-  `The user's installed fonts are at ${USER_FONTS}${IS_DARWIN ? ` and ${SYSTEM_FONTS}` : ""}, read-only, and the browser here uses them. Many are licensed to the user alone: check a font's license before you copy its file into a project. The fonts that come with the operating system are missing, so text set in those looks different in your screenshots than in the user's browser.`,
+  `Workstation fonts and dereferenced copies of the user's installed fonts are available read-only (at /run/temenos-fonts), and the browser here uses them. Many are licensed to the user alone: check a font's license before you copy its file into a project. Operating-system fonts that ship with macOS itself are excluded.`,
 ];
 const NATIVE_NOTE = `This session runs on the user's Mac itself, but may only change this project and read the system's tools. Anything else fails with "Operation not permitted". That is the sandbox: say what you need instead of working around it.`;
 
@@ -187,6 +197,33 @@ function rpcHostCtl(payload) {
   });
 }
 
+// Sends a best-effort host desktop alert when a session hits a blocked private GitHub read.
+const alertedTargets = new Map();
+function notifyHostGithubBlocked(msg) {
+  const key = `${msg.target || msg.path}`;
+  const now = Date.now();
+  if (now - (alertedTargets.get(key) ?? 0) < 30_000) return;
+  alertedTargets.set(key, now);
+  const title = "Temenos blocked GitHub read";
+  const body = `Scoped token withheld for ${msg.target || msg.path}. Use /temenos github ro:all to allow.`;
+  try {
+    if (IS_DARWIN) {
+      const esc = (s) => JSON.stringify(s);
+      spawn("osascript", ["-e", `display notification ${esc(body)} with title ${esc(title)}`], {
+        detached: true,
+        stdio: "ignore",
+      }).unref();
+    } else {
+      spawn("notify-send", ["-u", "normal", title, body], {
+        detached: true,
+        stdio: "ignore",
+      }).unref();
+    }
+  } catch {
+    // Desktop notification helper is best-effort.
+  }
+}
+
 // Registers a session with the daemon for as long as this process holds the
 // connection. `session.net` follows live changes, and a restarted daemon gets the
 // session back with its current policy.
@@ -220,6 +257,8 @@ function leaseSession(session, onChange) {
           } else if (msg.event === "chat") {
             session.chat = msg.id;
             onChange();
+          } else if (msg.event === "github-blocked") {
+            notifyHostGithubBlocked(msg);
           } else if (msg.ok) {
             attached = true;
             res();
@@ -230,7 +269,14 @@ function leaseSession(session, onChange) {
       });
     });
   const attach = () =>
-    conn.write(`${JSON.stringify({ op: "attach", ...session, net: formatNetPolicy(session.net) })}\n`);
+    conn.write(
+      `${JSON.stringify({
+        op: "attach",
+        ...session,
+        net: formatNetPolicy(session.net),
+        services: session.services.map(formatServiceSpec),
+      })}\n`,
+    );
   const reconnect = async () => {
     while (!released) {
       await sleep(500);
@@ -486,8 +532,58 @@ function ensureGuestImage() {
   return { ...JSON.parse(readFileSync(join(image, "manifest.json"), "utf8")), image };
 }
 
-const ensureSessionHome = () =>
-  ensureBuilt(HOME_LINK, GUEST_HOME, GUEST_HOME_DRV, "the sandbox's programs");
+const ensureSessionParts = () => ({
+  profile: ensureBuilt(PROFILE_LINK, GUEST_PROFILE, GUEST_PROFILE_DRV, "the sandbox's programs"),
+  files: ensureBuilt(FILES_LINK, GUEST_FILES, GUEST_FILES_DRV, "the sandbox's dotfiles"),
+});
+
+// Incrementally mirrors host user/system fonts into STATE_DIR/fonts with symlinks
+// dereferenced, so nix-darwin and Homebrew font symlinks work inside the Linux VM.
+function syncHostFonts() {
+  mkdirSync(FONTS_MIRROR_DIR, { recursive: true, mode: 0o755 });
+  const wanted = new Set();
+  const roots = [
+    ["user", USER_FONTS],
+    ...(IS_DARWIN ? [["system", SYSTEM_FONTS]] : []),
+  ];
+  for (let i = 0; i < roots.length; i++) {
+    const [prefix, root] = roots[i];
+    if (!existsSync(root)) continue;
+    for (const entry of readdirSync(root, { recursive: true })) {
+      const name = String(entry);
+      const src = join(root, name);
+      const st = statSync(src, { throwIfNoEntry: false });
+      if (!st) continue;
+      if (st.isDirectory() && lstatSync(src).isSymbolicLink()) {
+        roots.push([join(prefix, name), realpathSync(src)]);
+        continue;
+      }
+      if (!st.isFile() || !FONT_EXT_RE.test(name)) continue;
+      const rel = join(prefix, name);
+      wanted.add(rel);
+      const dest = join(FONTS_MIRROR_DIR, rel);
+      const cur = statSync(dest, { throwIfNoEntry: false });
+      if (cur && cur.size === st.size && Math.floor(cur.mtimeMs) === Math.floor(st.mtimeMs)) continue;
+      mkdirSync(dirname(dest), { recursive: true, mode: 0o755 });
+      const tmp = `${dest}.tmp.${process.pid}`;
+      try {
+        copyFileSync(realpathSync(src), tmp);
+        chmodSync(tmp, 0o644);
+        utimesSync(tmp, st.atime, st.mtime);
+        renameSync(tmp, dest);
+      } catch {
+        rmSync(tmp, { force: true });
+      }
+    }
+  }
+  for (const entry of readdirSync(FONTS_MIRROR_DIR, { recursive: true })) {
+    const rel = String(entry);
+    const full = join(FONTS_MIRROR_DIR, rel);
+    if (lstatSync(full, { throwIfNoEntry: false })?.isFile() && !wanted.has(rel)) {
+      rmSync(full, { force: true });
+    }
+  }
+}
 
 // Disk files are sparse: they take up only what the guest has written.
 function ensureExt4Disk(path, label, sizeMb) {
@@ -545,25 +641,65 @@ function guestRuns(runDir, privKey, command, timeout) {
   }
 }
 
-// The home of a blind session has the same programs, and dotfiles that say nothing about the
-// user.
-const blindHome = () => realpathSync(join(ensureSessionHome(), "blind"));
+// On Linux, the host /nix/store is mounted read-only at /nix/.ro-store inside the guest,
+// so registering closure metadata via nix-store --load-db avoids copying gigabytes into nix-rw.img.
+function registerRoStorePaths(runDir, privKey, storePath) {
+  if (IS_DARWIN) return false;
+  try {
+    const closure = execFileSync("nix-store", ["-qR", storePath], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })
+      .trim()
+      .split("\n")
+      .filter(Boolean);
+    if (closure.length === 0) return false;
+    const dump = execFileSync("nix-store", ["--dump-db", ...closure], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    const res = spawnSync(SSH_BIN, ["-F", sshConfig(runDir, privKey), "-T", "root@temenos", "register-ro-paths"], {
+      input: dump,
+      stdio: ["pipe", "ignore", "pipe"],
+      timeout: 30000,
+    });
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+}
 
-// Makes a session home available in a VM: only what is missing there gets copied. Returns
-// whether anything was. The guest accepts it unsigned from this one key; see guest.nix.
-function deliverSessionHome(runDir, privKey, home) {
-  // Fails if the guest's Nix does not know the path, and else keeps it from being collected.
-  const keep = ["nix-store", "-r", home, "--add-root", "/cache/homes/current", "--option", "substitute", "false"];
+// Makes a Nix store path available in a VM and GC-roots it under /cache/homes/<rootName>,
+// preserving the previous root at <rootName>-prev so active/fallback sessions stay alive.
+function deliverStorePath(runDir, privKey, storePath, rootName, label) {
+  const rootPath = `/cache/homes/${rootName}`;
+  const keep = ["nix-store", "-r", storePath, "--add-root", rootPath, "--option", "substitute", "false"];
   if (guestRuns(runDir, privKey, keep, 20000)) return false;
-  console.error("temenos: copying programs into the sandbox (once per update)...");
-  const copied = spawnSync("nix", ["copy", "--quiet", "--no-check-sigs", "--to", "ssh-ng://root@temenos", home], {
+
+  // Keep the previous generation rooted until the next update so fallback launches stay valid.
+  guestRuns(
+    runDir,
+    privKey,
+    ["sh", "-c", `[ -L ${rootPath} ] && ln -sfn "$(readlink ${rootPath})" ${rootPath}-prev || true`],
+    5000,
+  );
+
+  if (registerRoStorePaths(runDir, privKey, storePath) && guestRuns(runDir, privKey, keep, 20000)) {
+    return true;
+  }
+
+  console.error(`temenos: copying ${label} into the sandbox (once per update)...`);
+  const copied = spawnSync("nix", ["copy", "--quiet", "--no-check-sigs", "--to", "ssh-ng://root@temenos", storePath], {
     stdio: "inherit",
     env: { ...process.env, NIX_SSHOPTS: `-F ${sshConfig(runDir, privKey)}` },
   });
   if (copied.status !== 0 || !guestRuns(runDir, privKey, keep, 20000)) {
-    die("could not copy programs into the sandbox; if this repeats, run `temenos stop` and start again");
+    die(`could not copy ${label} into the sandbox; if this repeats, run \`temenos stop\` and start again`);
   }
   return true;
+}
+
+function deliverSessionParts(runDir, privKey, parts) {
+  const a = deliverStorePath(runDir, privKey, parts.profile, "profile", "programs");
+  const b = deliverStorePath(runDir, privKey, parts.files, "files", "dotfiles");
+  return a || b;
 }
 
 function spawnVirtiofsd(sockPath, sharedDir, extraArgs = []) {
@@ -646,6 +782,8 @@ async function bootMicroVm({ manifest, runDir, portalDir, shares, nixDisk, cache
       `virtio-vsock,port=4000,socketURL=${join(runDir, "v.sock_4000")},listen`,
       "--device",
       `virtio-vsock,port=4001,socketURL=${join(runDir, "v.sock_4001")},listen`,
+      "--device",
+      `virtio-vsock,port=4002,socketURL=${join(runDir, "v.sock_4002")},listen`,
       "--restful-uri",
       `unix:///${join(runDir, "vfkit.sock")}`,
     );
@@ -745,9 +883,9 @@ async function startAndWaitVm({
   die(`the microVM did not come up (see ${join(runDir, "vm.log")} and vmm.log beside it)`);
 }
 
-async function withHostLock(run) {
+async function withNamedLock(lockName, run) {
   mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
-  const lock = join(RUN_DIR, "host.lock");
+  const lock = join(RUN_DIR, lockName);
   for (;;) {
     try {
       writeFileSync(lock, `${process.pid}\n`, { flag: "wx" });
@@ -767,6 +905,9 @@ async function withHostLock(run) {
   }
 }
 
+const withHostLock = (run) => withNamedLock("host.lock", run);
+const withPrepareLock = (run) => withNamedLock("prepare.lock", run);
+
 function warmShares() {
   return [
     { tag: "src", dir: SRC, guest: "/host/src" },
@@ -774,6 +915,7 @@ function warmShares() {
     { tag: "wiki", dir: WIKI, guest: "/host/wiki" },
     { tag: "fonts", dir: USER_FONTS, guest: "/host/fonts" },
     { tag: "system-fonts", dir: SYSTEM_FONTS, guest: "/host/system-fonts" },
+    { tag: "user-fonts", dir: FONTS_MIRROR_DIR, guest: "/host/user-fonts" },
     { tag: "ovnfs-git", dir: join(OVNFS_STATE, "git"), guest: "/host/ovnfs-git" },
     { tag: "ovnfs-bases", dir: join(OVNFS_STATE, "bases"), guest: "/host/ovnfs-bases" },
   ].filter((share) => existsSync(share.dir));
@@ -842,39 +984,86 @@ function vmIsBusy(dir, privKey) {
 
 // Starts a new VM off with everything the last one downloaded and built. An idle one hands
 // over its disks. One with open sessions keeps them, and the new VM gets a clone, which is
-// like a disk after a power cut: `sync` first, so that finished files are whole.
+// Starts a new VM off with everything the last one downloaded and built. Always CoW-clones
+// disks while a live previous VM stays running so interactive sessions can keep attaching
+// to the previous warm VM without waiting for the new one to finish booting and copying.
 async function inheritDisks(from, to, privKey) {
-  const busy = vmPid(from) && vmIsBusy(from, privKey);
-  if (busy) {
-    console.error("temenos: the sandbox was updated; open sessions keep the old one until they end");
+  const running = Boolean(vmPid(from));
+  if (running) {
+    if (vmIsBusy(from, privKey)) {
+      console.error("temenos: the sandbox was updated; open sessions keep the old one until they end");
+    }
     guestRuns(from, privKey, ["sync"], 30000);
-  } else {
-    await stopVmInDir(from);
   }
   for (const name of DISKS) {
     const disk = join(from, name);
     if (!existsSync(disk)) continue;
-    if (busy) clonePath(disk, join(to, name));
+    if (running) clonePath(disk, join(to, name));
     else renameSync(disk, join(to, name));
   }
 }
 
 function linkDaemonSockets(runDir) {
-  for (const sock of ["v.sock_3128", "v.sock_4000", "v.sock_4001"]) {
+  for (const sock of ["v.sock_3128", "v.sock_4000", "v.sock_4001", "v.sock_4002"]) {
     rmSync(join(runDir, sock), { force: true });
     symlinkSync(join(RUN_DIR, sock), join(runDir, sock));
   }
 }
 
+function readReady(dir) {
+  const file = join(dir, "ready.json");
+  if (!existsSync(file)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    if (parsed?.image && parsed?.profile && parsed?.files) return parsed;
+  } catch {
+    // Ignore corrupt or partial markers.
+  }
+  return null;
+}
+
+function writeReady(dir, info) {
+  const file = join(dir, "ready.json");
+  const tmp = `${file}.${process.pid}`;
+  writeFileSync(tmp, `${JSON.stringify({ ...info, updatedAt: new Date().toISOString() })}\n`);
+  renameSync(tmp, file);
+}
+
+function findReadyWarmVm() {
+  for (const dir of warmVmDirs()) {
+    if (!vmPid(dir)) continue;
+    const ready = readReady(dir);
+    if (ready) return { dir, ready };
+  }
+  return null;
+}
+
+const isDesiredBuilt = () =>
+  isCurrent(GUEST_LINK, GUEST_IMAGE) &&
+  isCurrent(PROFILE_LINK, GUEST_PROFILE) &&
+  isCurrent(FILES_LINK, GUEST_FILES);
+
+const desiredReadyMatch = (ready) =>
+  Boolean(ready && ready.image === GUEST_IMAGE && ready.profile === GUEST_PROFILE && ready.files === GUEST_FILES);
+
+function markWarmSession(runDir, sessionId) {
+  const now = new Date();
+  if (existsSync(join(runDir, "vm.json"))) utimesSync(join(runDir, "vm.json"), now, now);
+  if (!sessionId) return;
+  mkdirSync(join(runDir, "sessions"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(runDir, "sessions", sessionId), `${process.pid}\n`);
+}
+
 async function bootWarmVm(dir, privKey) {
   const manifest = ensureGuestImage();
+  syncHostFonts();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   await stopVmInDir(dir);
   const [nixDisk, cacheDisk] = DISKS.map((name) => join(dir, name));
   const last = warmVmDirs().find((other) => other !== dir);
   if (last && !existsSync(cacheDisk)) await inheritDisks(last, dir, privKey);
-  ensureExt4Disk(nixDisk, "nix-rw", 16384);
-  ensureExt4Disk(cacheDisk, "temenos-cache", 131072);
+  ensureExt4Disk(nixDisk, "nix-rw", manifest.disks?.nixRwMb ?? DEFAULT_NIX_RW_MB);
+  ensureExt4Disk(cacheDisk, "temenos-cache", manifest.disks?.cacheMb ?? DEFAULT_CACHE_MB);
   linkDaemonSockets(dir);
   for (const shared of [PORTAL_DIR, PRIVATE_SESSIONS_DIR, HOST_SESSIONS_DIR]) {
     mkdirSync(shared, { recursive: true, mode: 0o700 });
@@ -907,36 +1096,74 @@ async function retireOldVms(privKey) {
   }
 }
 
-// Leaves the VM of this CLI's image running, and returns its directory.
-async function ensureWarmVm(privKey) {
+// Leaves the VM of this CLI's image running with current programs/dotfiles delivered.
+async function ensureWarmVm(privKey, parts = ensureSessionParts()) {
   const dir = vmDirOf(GUEST_IMAGE);
-  // Launches hold the host lock until SSH answers, so a running VM is a ready one.
+  syncHostFonts();
   if (!vmPid(dir)) await bootWarmVm(dir, privKey);
-  const now = new Date();
-  utimesSync(join(dir, "vm.json"), now, now);
-  deliverSessionHome(dir, privKey, ensureSessionHome());
-  await retireOldVms(privKey);
-  return dir;
+  deliverSessionParts(dir, privKey, parts);
+  await withHostLock(async () => {
+    const now = new Date();
+    utimesSync(join(dir, "vm.json"), now, now);
+    writeReady(dir, { image: GUEST_IMAGE, profile: parts.profile, files: parts.files });
+    await retireOldVms(privKey);
+  });
+  return { dir, profile: parts.profile, files: parts.files };
 }
 
-// Everything sessions share on the host. One launch at a time: racing launches would
-// otherwise write different keys, or boot two VMs on the same disk images. A session that
-// joins the warm VM is marked there before anything else can find that VM idle.
-function ensureHost(kind, sessionId) {
-  return withHostLock(async () => {
-    const privKey = ensureSshKey();
+// Everything sessions share on the host. Interactive warm launches never block on a
+// background `prepare` build/copy when an earlier warm VM is already running and ready.
+async function ensureHost(kind, sessionId, { allowFallback = true } = {}) {
+  const { privKey, providers } = await withHostLock(async () => {
+    const key = ensureSshKey();
     ensureNixToken(CONFIG_DIR);
     await ensureDaemon();
-    const providers = await ensureGateway();
-    if (kind === "native") return { providers };
-    if (kind === "isolated") return { manifest: ensureGuestImage(), privKey, providers };
+    const provs = await ensureGateway();
+    return { privKey: key, providers: provs };
+  });
 
-    const runDir = await ensureWarmVm(privKey);
-    if (sessionId) {
-      mkdirSync(join(runDir, "sessions"), { recursive: true, mode: 0o700 });
-      writeFileSync(join(runDir, "sessions", sessionId), `${process.pid}\n`);
+  if (kind === "native") return { providers };
+  if (kind === "isolated") return { manifest: ensureGuestImage(), privKey, providers };
+
+  // Fast path: either the exact current VM/programs are already ready, or an earlier warm VM
+  // is ready while an update prepares in the background.
+  const fast = await withHostLock(async () => {
+    const dir = vmDirOf(GUEST_IMAGE);
+    const currentReady = vmPid(dir) ? readReady(dir) : null;
+    if (isDesiredBuilt() && desiredReadyMatch(currentReady)) {
+      syncHostFonts();
+      markWarmSession(dir, sessionId);
+      return { runDir: dir, profile: currentReady.profile, files: currentReady.files, fallback: false };
     }
-    return { runDir, privKey, providers };
+    if (allowFallback) {
+      const ready = findReadyWarmVm();
+      if (ready) {
+        syncHostFonts();
+        markWarmSession(ready.dir, sessionId);
+        return {
+          runDir: ready.dir,
+          profile: ready.ready.profile,
+          files: ready.ready.files,
+          fallback: true,
+        };
+      }
+    }
+    return null;
+  });
+
+  if (fast) {
+    if (fast.fallback) {
+      rpcHostCtl({ op: "prepare", ifIdle: true }).catch(() => {});
+      console.error("temenos: using warm sandbox while update prepares in background");
+    }
+    return { ...fast, privKey, providers };
+  }
+
+  // Cold path: no running warm VM yet; build, boot, and seed under prepare.lock.
+  return withPrepareLock(async () => {
+    const warm = await ensureWarmVm(privKey);
+    await withHostLock(() => markWarmSession(warm.dir, sessionId));
+    return { runDir: warm.dir, profile: warm.profile, files: warm.files, fallback: false, privKey, providers };
   });
 }
 
@@ -948,16 +1175,20 @@ function leaveWarmVm(runDir, sessionId) {
   spawnHelper("retire", process.execPath, [...process.execArgv, process.argv[1], "retire"]);
 }
 
-// Runs in the background after a switch, so the next launch finds the image built, and a
-// VM running if there was one before.
+// Runs in the background on login (when keepWarm is true) and after a switch, so the next
+// launch finds the image built and the warm VM already booted and seeded.
 async function prepareImage() {
-  // Outside the lock: launches must not wait for these.
-  ensureGuestImage();
-  ensureSessionHome();
-  await withHostLock(async () => {
-    const privKey = ensureSshKey();
-    ensureNixToken(CONFIG_DIR);
-    if (warmVmDirs().some((dir) => vmPid(dir))) await ensureWarmVm(privKey);
+  await withPrepareLock(async () => {
+    ensureGuestImage();
+    const parts = ensureSessionParts();
+    const privKey = await withHostLock(() => {
+      const key = ensureSshKey();
+      ensureNixToken(CONFIG_DIR);
+      return key;
+    });
+    if (KEEP_WARM || warmVmDirs().some((dir) => vmPid(dir))) {
+      await ensureWarmVm(privKey, parts);
+    }
   });
 }
 
@@ -1276,6 +1507,7 @@ function nativeLaunch({ session, command, mounts, dirs, relays, ompArgs, cwd, re
         TEMENOS_SCOPE: session.scope,
         TEMENOS_GATEWAY_URL: relays.gatewayUrl,
         TEMENOS_CTL_SOCK: join(dirs.sockets, "ctrl.sock"),
+        BULLA_HUB_SOCKET: join(dirs.sockets, "bulla.sock"),
         TEMENOS_PORTS_SOCK: join(dirs.sockets, "ports.sock"),
         TEMENOS_RELOAD_FILE: join(dirs.portal, "ctl", "reload.json"),
       },
@@ -1351,9 +1583,10 @@ function requestedFolder(path) {
   }
 }
 
-const seedPath = (home) => join(SEEDS_DIR, `${basename(GUEST_IMAGE).slice(0, 12)}-${basename(home).slice(0, 12)}.img`);
+const seedPath = ({ profile, files }) =>
+  join(SEEDS_DIR, `${basename(GUEST_IMAGE).slice(0, 12)}-${basename(profile).slice(0, 12)}-${basename(files).slice(0, 12)}.img`);
 
-async function startIsolatedVm({ manifest, sessionId, repo, transcripts, privKey, home }) {
+async function startIsolatedVm({ manifest, sessionId, repo, transcripts, privKey, parts }) {
   const root = join(STATE_DIR, "iso", sessionId);
   const [runDir, configDir, portalDir] = ["r", "config", "portal"].map((name) => join(root, name));
   for (const dir of [runDir, configDir, portalDir]) mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -1369,9 +1602,9 @@ async function startIsolatedVm({ manifest, sessionId, repo, transcripts, privKey
 
   const nixDisk = join(root, "nix-rw.img");
   const cacheDisk = join(root, "cache.img");
-  const seed = seedPath(home);
+  const seed = seedPath(parts);
   if (existsSync(seed)) clonePath(seed, nixDisk);
-  else ensureExt4Disk(nixDisk, "nix-rw", 16384);
+  else ensureExt4Disk(nixDisk, "nix-rw", manifest.disks?.nixRwMb ?? DEFAULT_NIX_RW_MB);
   ensureExt4Disk(cacheDisk, "temenos-cache", 8192);
   await startAndWaitVm({
     manifest,
@@ -1388,11 +1621,11 @@ async function startIsolatedVm({ manifest, sessionId, repo, transcripts, privKey
     isolated: true,
     privKey,
   });
-  if (deliverSessionHome(runDir, privKey, home)) {
+  if (deliverSessionParts(runDir, privKey, parts)) {
     // Nothing else has run here yet, so the next isolated VM can start from this disk.
     guestRuns(runDir, privKey, ["sync"], 30000);
     mkdirSync(SEEDS_DIR, { recursive: true, mode: 0o700 });
-    const current = [ensureSessionHome(), blindHome()].map(seedPath);
+    const current = [seed];
     for (const path of readdirSync(SEEDS_DIR).map((name) => join(SEEDS_DIR, name))) {
       if (!current.includes(path)) rmSync(path);
     }
@@ -1400,6 +1633,30 @@ async function startIsolatedVm({ manifest, sessionId, repo, transcripts, privKey
     renameSync(`${seed}.new`, seed);
   }
   return { runDir, configDir, portalDir, cleanup };
+}
+
+// Extracts GitHub `owner/repo` slugs from git remotes on the host so `github=ro` tokens
+// stay scoped strictly to repositories mounted in this session.
+function detectGithubRepos(dirs) {
+  const repos = new Set();
+  for (const dir of dirs) {
+    if (!dir || !existsSync(join(dir, ".git"))) continue;
+    try {
+      const out = execFileSync("git", ["-C", dir, "config", "--get-regexp", "^remote\\..*\\.url$"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      for (const line of out.split("\n")) {
+        const idx = line.indexOf(" ");
+        if (idx === -1) continue;
+        const slug = parseGithubRepoUrl(line.slice(idx + 1).trim());
+        if (slug) repos.add(slug);
+      }
+    } catch {
+      // No remotes configured or not a readable git dir.
+    }
+  }
+  return [...repos];
 }
 
 // Arguments like `@notes.md` name host files.
@@ -1522,9 +1779,13 @@ async function runSession(opts, command = "omp") {
   const sessionId = randomBytes(6).toString("hex");
   const blindRun = policy.blind === true ? sessionId : policy.blind;
   const kind = native ? "native" : isolated ? "isolated" : "warm";
-  const { runDir, manifest, privKey, providers } = await ensureHost(kind, sessionId);
+  const hostState = await ensureHost(kind, sessionId);
+  const { runDir, manifest, privKey, providers } = hostState;
   const bucket = sessionBucket(cwd, HOME);
-  const sessionHome = blindRun ? blindHome() : GUEST_HOME;
+  const isolatedParts = isolated ? ensureSessionParts() : null;
+  const sessionProfile = isolated ? isolatedParts.profile : hostState.profile;
+  const sessionFilesRoot = isolated ? isolatedParts.files : hostState.files;
+  const sessionFiles = sessionFilesRoot ? join(sessionFilesRoot, blindRun ? "blind" : "normal") : undefined;
 
   let vm = {
     runDir,
@@ -1541,7 +1802,7 @@ async function runSession(opts, command = "omp") {
   }
   if (isolated) {
     const transcripts = privateSessions(bucket, blindRun);
-    vm = await startIsolatedVm({ manifest, sessionId, repo, transcripts, privKey, home: sessionHome });
+    vm = await startIsolatedVm({ manifest, sessionId, repo, transcripts, privKey, parts: isolatedParts });
   } else {
     sweepStale((await rpcHostCtl({ op: "list" })).sessions.map((s) => s.id));
   }
@@ -1551,8 +1812,30 @@ async function runSession(opts, command = "omp") {
   const stage = (path) => join(native ? join(portal, "in") : "/in", stageIntoPortal(vm.portalDir, sessionId, path));
   for (const add of staged) stage(add.path);
 
-  // This object is what the daemon knows about the session; `net` and `github` follow live
-  // changes.
+  const shares = native
+    ? [{ host: "/", guest: "/" }]
+    : (isolated ? isolatedShares(repo) : warmShares()).map((share) => ({ host: share.dir, guest: share.guest }));
+  const writable = [repo, ...mounted.filter((a) => a.mode === "rw").map((a) => a.path)].filter(Boolean);
+  const repoDirs = () => [repo, ...mounted.map((a) => a.path)].filter(Boolean);
+
+  // For ovnfs checkouts (--cow or existing checkouts), pass the backing source repo's
+  // warm cache key so fresh checkouts reuse the cached dev shell snapshot immediately.
+  let direnvSeed;
+  if (!native && !isolated && repo && existsSync(join(repo, ".git")) && !lstatSync(join(repo, ".git")).isDirectory()) {
+    const checkout = ovnfsCheckout(repo);
+    if (checkout?.source) {
+      const sourceShare = shares.find((s) => isWithin(checkout.source, s.host));
+      if (sourceShare) {
+        direnvSeed = {
+          cacheKey: join(sourceShare.guest, relative(sourceShare.host, checkout.source)),
+          cwd: join(checkout.source, relative(repo, cwd)),
+        };
+      }
+    }
+  }
+
+  // This object is what the daemon knows about the session; `net`, `github`, and
+  // `githubRepos` follow live changes.
   const session = {
     id: sessionId,
     token: randomBytes(16).toString("hex"),
@@ -1565,15 +1848,13 @@ async function runSession(opts, command = "omp") {
     portalDir: vm.portalDir,
     net: policy.net,
     github: githubAccess(policy, isolated),
+    githubRepos: detectGithubRepos(repoDirs()),
+    services: policy.services,
   };
   // A blind session's dev shell may still need downloads. The guest closes the network for
   // good before the agent starts.
   let closeNetTo = blindRun && policy.net.kind !== "open" ? formatNetPolicy(policy.net) : undefined;
   if (closeNetTo) session.net = { kind: "open" };
-  const shares = native
-    ? [{ host: "/", guest: "/" }]
-    : (isolated ? isolatedShares(repo) : warmShares()).map((share) => ({ host: share.dir, guest: share.guest }));
-  const writable = [repo, ...mounted.filter((a) => a.mode === "rw").map((a) => a.path)].filter(Boolean);
   // A folder in the project that was added for reading only stays that way.
   const isReadOnlyIn = (dir, path) =>
     mounted.some((a) => a.mode === "ro" && isWithin(a.path, dir) && isWithin(path, a.path));
@@ -1597,7 +1878,14 @@ async function runSession(opts, command = "omp") {
   const reportResume = () => {
     if (!RESUME_TOKEN) return;
     const net = closeNetTo && session.net.kind === "open" ? policy.net : session.net;
-    const flags = accessFlags({ ...session, net, darwin: native, blind: blindRun, add: addFlags });
+    const flags = accessFlags({
+      ...session,
+      net,
+      darwin: native,
+      blind: blindRun,
+      add: addFlags,
+      services: session.services,
+    });
     if (command === "shell") {
       output.insert(resumeCommand(["temenos", "shell", ...flags], cwd, RESUME_TOKEN));
     } else if (session.chat) {
@@ -1636,6 +1924,7 @@ async function runSession(opts, command = "omp") {
   const addFolder = (path, mode) => {
     mounted.push({ path, mode });
     addFlags.push({ path, mode });
+    session.githubRepos = detectGithubRepos(repoDirs());
     if (mode === "ro") return;
     writable.push(path);
     gitGuards.push(...guardsFor([path]));
@@ -1682,6 +1971,7 @@ async function runSession(opts, command = "omp") {
       gatewayUrl: `http://127.0.0.1:${SESSION_GATEWAY_PORT}`,
     });
     const projects = projectsIn(mounts);
+    const hasEnvrc = Boolean(existsSync(join(cwd, ".envrc")) || (repo && existsSync(join(repo, ".envrc"))));
     writeFileSync(
       join(configDir, "spec.json"),
       JSON.stringify({
@@ -1690,6 +1980,8 @@ async function runSession(opts, command = "omp") {
         command,
         home: HOME,
         cwd,
+        hasEnvrc,
+        direnvSeed,
         cacheKey: repo ? projects[0].src : cwd,
         projects,
         scope: isolated ? "isolated" : policy.scope,
@@ -1698,8 +1990,10 @@ async function runSession(opts, command = "omp") {
         net: closeNetTo ?? formatNetPolicy(session.net),
         closeNetTo: session.net.kind === "open" ? closeNetTo : undefined,
         github: session.github,
+        services: session.services,
         gatewayPort: SESSION_GATEWAY_PORT,
-        sessionHome,
+        sessionProfile,
+        sessionFiles,
         mounts,
         transcripts: transcripts.mount,
         ompArgs,
@@ -1756,13 +2050,13 @@ async function runSession(opts, command = "omp") {
           );
         if (allowed) session.net = reload.net;
       } else if (reload.github) {
-        const allowed =
-          !isAccessEscalation(session.github, reload.github) ||
-          askHostYesNo(
-            reload.github === "rw"
-              ? "temenos: let this session push and write to all your GitHub repositories? [y/N]"
-              : "temenos: let this session read your GitHub repositories? [y/N]",
-          );
+        const prompt =
+          reload.github === "rw"
+            ? "temenos: let this session push and write to all your GitHub repositories? [y/N]"
+            : reload.github === "ro:all"
+              ? "temenos: let this session read ALL your private GitHub repositories (not just this one)? [y/N]"
+              : "temenos: let this session read this project's GitHub repository? [y/N]";
+        const allowed = !isAccessEscalation(session.github, reload.github) || askHostYesNo(prompt);
         if (allowed) session.github = reload.github;
       } else if (reload.addDir && !isolated) {
         const dir = requestedFolder(reload.addDir);
@@ -1837,7 +2131,7 @@ async function cmdNet(args) {
 }
 
 async function cmdGithub(args) {
-  if (!args[0]) die("usage: temenos github <ro|rw|off> [session-id]");
+  if (!args[0]) die("usage: temenos github <ro|ro:all|rw|off> [session-id]");
   const res = await rpcHostCtl({ op: "set-github", github: parseGithubAccess(args[0]), id: args[1] || undefined });
   if (!res.ok) die(res.error);
   console.log(`temenos: github -> ${res.github} (${args[1] ? `session ${args[1]}` : `${res.updated} active session(s)`})`);
@@ -1845,16 +2139,21 @@ async function cmdGithub(args) {
 
 async function cmdStatus() {
   const [warm, ...older] = warmVmDirs().map(vmPid);
+  const ping = await rpcHostCtl({ op: "ping" }).catch(() => null);
   const daemon = await rpcHostCtl({ op: "list" }).catch(() => null);
   const gatewayUp = await isPortOpen(GATEWAY_PORT);
 
-  const builds = { "guest image": [GUEST_LINK, GUEST_IMAGE], "programs   ": [HOME_LINK, GUEST_HOME] };
+  const builds = {
+    "guest image": [GUEST_LINK, GUEST_IMAGE],
+    "programs   ": [PROFILE_LINK, GUEST_PROFILE],
+    "dotfiles   ": [FILES_LINK, GUEST_FILES],
+  };
   for (const [name, [link, expected]] of Object.entries(builds)) {
-    console.log(`${name} : ${isCurrent(link, expected) ? "current" : "out of date (the next launch builds it)"}`);
+    console.log(`${name} : ${isCurrent(link, expected) ? "current" : "out of date (preparing or next launch builds it)"}`);
   }
   console.log(`llm gateway : ${gatewayUp ? `up (127.0.0.1:${GATEWAY_PORT})` : "stopped"}`);
-  console.log(`host daemon : ${daemon?.ok ? "up" : "stopped"}`);
-  console.log(`warm vm     : ${warm ? `up (pid ${warm})` : "stopped"}`);
+  console.log(`host daemon : ${daemon?.ok ? `up${ping?.prepareRunning ? " (prepare running)" : ""}` : "stopped"}`);
+  console.log(`warm vm     : ${warm ? `up (pid ${warm}, keepWarm=${KEEP_WARM})` : `stopped (keepWarm=${KEEP_WARM})`}`);
   for (const pid of older) if (pid) console.log(`older vm    : up (pid ${pid}), stops after its last session`);
 
   const sessions = daemon?.sessions || [];
@@ -1863,9 +2162,16 @@ async function cmdStatus() {
   } else {
     console.log("sessions    :");
     for (const s of sessions) {
-      console.log(`  - ${s.id}  mem=${s.memory}  net=${s.net}  github=${s.github}  scope=${s.native ? `${s.scope} (macOS)` : s.scope}  cwd=${s.cwd}`);
+      const repos = s.githubRepos?.length ? ` [${s.githubRepos.join(",")}]` : "";
+      console.log(`  - ${s.id}  mem=${s.memory}  net=${s.net}  github=${s.github}${repos}  scope=${s.native ? `${s.scope} (macOS)` : s.scope}  cwd=${s.cwd}`);
       for (const [port, hostPort] of Object.entries(s.ports ?? {})) {
         console.log(`      http://localhost:${hostPort}${Number(port) === hostPort ? "" : `  (port ${port} in the session)`}`);
+      }
+      for (const svc of s.services ?? []) {
+        console.log(`      service: ${svc}`);
+      }
+      for (const alert of s.githubAlerts ?? []) {
+        console.log(`      alert: blocked GitHub read for ${alert.target} (${alert.reason})`);
       }
     }
   }
@@ -1880,7 +2186,7 @@ Usage:
   temenos shell [flags]              Drop into an interactive zsh shell inside the VM
   temenos in [--cow] <path...>       Bring host files or repos into /in of the active session
   temenos net <policy> [session]     Flip network policy live (open | llm-only | off | allow:a,b)
-  temenos github <ro|rw|off> [session]
+  temenos github <ro|ro:all|rw|off> [session]
                                      Change GitHub access live
   temenos up | stop | status         Manage the warm microVM lifecycle
   temenos prepare                    Build this configuration's image and programs (a switch does this itself)
@@ -1891,7 +2197,11 @@ Flags:
   --no-memory              Shorthand for --memory=off (also isolates session transcripts)
   --net=<policy>           open (default) | llm-only | off | allow:host1,host2
   --walled                 Shorthand for --net=llm-only
-  --github=ro|rw|off       What git and gh may do as you (default: ro, or off with --isolated)
+  --github=ro|ro:all|rw|off
+                           What git and gh may do as you (default: ro = scoped to this repo;
+                           ro:all = read any repo; rw = push/write; off with --isolated)
+  --service=<[local:]host:port>
+                           Allow this session to reach an explicit host or tailnet TCP/HTTP service
   --add <path[:ro|:rw]>    Share a path under ~/src or ~/checkouts; anything else is copied to /in
   --cow                    Run inside a fresh ovnfs copy-on-write checkout
   --isolated               Boot a dedicated ephemeral microVM mounting ONLY this directory
@@ -1909,6 +2219,7 @@ Inside omp:
   Drop or paste a file     Share it: a copy goes to /in unless the session already sees it
   Ctrl+Alt+M               Toggle memory (rw <-> off) with host-confirmed escalation
   Ctrl+Alt+N               Cycle network policy (open -> llm-only -> off -> open)
+  /temenos github ro:all   Let the session read other private GitHub repositories, once you confirm
   /temenos github rw       Let the session push and open pull requests, once you confirm
   /add-dir <folder>        Let the session read or change another project too, once you confirm
   /temenos usage           Show how much of your provider limits is used`);
@@ -1921,7 +2232,7 @@ async function main() {
       printHelp();
       return;
     case "up": {
-      await ensureHost("warm");
+      await ensureHost("warm", undefined, { allowFallback: false });
       console.log("temenos: warm microVM is ready");
       return;
     }
