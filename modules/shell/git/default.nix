@@ -9,7 +9,22 @@ let
   cfg = config.my.git;
   identity = config.my.identity;
   opCfg = config.my.onePassword;
+  bullaCfg = config.my.bulla;
+  useBullaSign = bullaCfg.enable && bullaCfg.useForGitSigning;
   inherit (config.hm.programs.git) signing;
+
+  effectiveSigningKey =
+    if cfg.signingKey != null then
+      cfg.signingKey
+    else if useBullaSign && identity.bullaGitSignKey != null then
+      identity.bullaGitSignKey
+    else
+      identity.githubSigningKey;
+
+  trustedSigners =
+    lib.optional (identity.bullaGitSignKey != null) identity.bullaGitSignKey
+    ++ identity.gitSigningKeys
+    ++ identity.phoneSigningKeys;
 
   gitSignPkg = pkgs.replaceVarsWith {
     name = "nix-config-git-sign";
@@ -42,9 +57,8 @@ in
 
     signingKey = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
-      default = identity.githubSigningKey;
-      defaultText = lib.literalExpression "config.my.identity.githubSigningKey";
-      description = "SSH public key literal or path used to sign Git commits.";
+      default = null;
+      description = "Optional explicit SSH public key override for Git user.signingkey (defaults to Bulla canonical key when active, else legacy GitHub key).";
     };
   };
 
@@ -61,13 +75,15 @@ in
 
           signing = {
             format = "ssh";
-            key = cfg.signingKey;
-            # Keep local commits unsigned so AI agents never trip biometric prompts.
+            key = effectiveSigningKey;
+            # Keep local commits unsigned so AI agents never trip approval prompts.
             signByDefault = false;
             # Always set: Home Manager defaults to a store path for OpenSSH's
             # ssh-keygen, and this repo never shadows macOS's own OpenSSH.
             signer =
-              if !(opCfg.enable && opCfg.sshAgent) then
+              if useBullaSign then
+                lib.getExe bullaCfg._gitSignProgram
+              else if !(opCfg.enable && opCfg.sshAgent) then
                 "ssh-keygen"
               else if host.isDarwin then
                 "/Applications/1Password.app/Contents/MacOS/op-ssh-sign"
@@ -75,7 +91,7 @@ in
                 lib.getExe' config.programs._1password-gui.package "op-ssh-sign";
             allowedSigners = lib.concatMapStrings (key: ''
               ${identity.gitEmail} namespaces="git" ${key}
-            '') (identity.gitSigningKeys ++ identity.phoneSigningKeys);
+            '') trustedSigners;
           };
 
           settings = {

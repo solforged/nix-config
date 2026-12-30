@@ -82,7 +82,7 @@ const USAGE = {
   ],
 };
 
-async function withDaemon(run) {
+async function withDaemon(run, extraOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tmns-"));
   const seen = [];
   const upstream = http.createServer((req, res) => {
@@ -107,6 +107,7 @@ async function withDaemon(run) {
       const known = { "tailnet.example": "100.64.0.9", "github.com": "192.0.2.1", "api.github.com": "192.0.2.1", "downloads.example": "192.0.2.1" };
       return [{ address: known[host] ?? "127.0.0.1", family: 4 }];
     },
+    ...extraOptions,
   });
   try {
     await run({ daemon, seen });
@@ -460,3 +461,31 @@ test("a session can give up GitHub access but not take more", () =>
     assert.equal((await guest.call({ op: "status" })).github, "off");
     await Promise.all([guest.close(), wrapper.close()]);
   }));
+
+test("the bulla bridge forwards only authenticated sessions to the host sandbox socket", async () => {
+  const bullaDir = mkdtempSync(join(tmpdir(), "tmns-bulla-"));
+  const bullaSock = join(bullaDir, "temenos.sock");
+  const mockBulla = net.createServer((sock) => {
+    sock.once("data", (chunk) => {
+      sock.end(`bulla-ok:${chunk.toString("utf8").trim()}`);
+    });
+  });
+  await new Promise((r) => mockBulla.listen(bullaSock, r));
+  try {
+    await withDaemon(
+      async ({ daemon }) => {
+        const wrapper = await openLines(daemon.paths.hostCtl);
+        await wrapper.call({ ...ATTACH, net: "off" });
+        const ok = await exchange(daemon.paths.bulla, SESSION, "ping\n");
+        assert.equal(ok, "bulla-ok:ping");
+        const bad = await exchange(daemon.paths.bulla, "SESSION sess1 wrong\n", "ping\n");
+        assert.equal(bad, "");
+        await wrapper.close();
+      },
+      { bullaSock },
+    );
+  } finally {
+    mockBulla.close();
+    rmSync(bullaDir, { recursive: true, force: true });
+  }
+});

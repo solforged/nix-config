@@ -252,6 +252,7 @@ in
         };
 
         my = {
+          identity.bullaAuthKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhXWCktQhqqE45khB0/hXWndhi/vAEnlqriadvVTeNe bulla-auth-test";
           sudo.enable = true;
           tailscale.mode = "daemon";
           tailnetSsh.enable = true;
@@ -289,6 +290,16 @@ in
         status, out = machine.execute("nix-config-auto-update --check-only 2>&1")
         assert status != 0, f"expected fail-closed on empty allowed_signers, got: {out}"
         assert "allowed_signers" in out, out
+
+        # Verify sudo PAM skips pam_u2f on remote sessions and enables pam_rssh
+        # against the root-owned Bulla auth key file.
+        pam_sudo = machine.succeed("cat /etc/pam.d/sudo")
+        idx_gate = pam_sudo.index("nix-config-pam-is-remote")
+        idx_u2f = pam_sudo.index("pam_u2f.so")
+        idx_rssh = pam_sudo.index("libpam_rssh.so")
+        assert idx_gate < idx_u2f < idx_rssh, pam_sudo
+        assert "/etc/nix-config/sudo-authorized-keys" in pam_sudo, pam_sudo
+        assert "bulla-auth-test" in machine.succeed("cat /etc/nix-config/sudo-authorized-keys")
 
         # Verify kernel hardening defaults are active in the booted kernel.
         assert machine.succeed("cat /proc/sys/kernel/dmesg_restrict").strip() == "1"

@@ -11,6 +11,7 @@
 
   # Keep VM/CI closures lean while still exercising tailscale and tailnet-ssh.
   my = {
+    bulla.enable = false;
     fonts.enable = false;
     tailscale.mode = "daemon";
   };

@@ -15,6 +15,7 @@
 
   my = {
     # Holds credentials, or manages a machine rather than a home.
+    bulla.enable = false;
     fnox.enable = false;
     fonts.enable = false;
     nh.enable = false;
@@ -64,6 +65,7 @@
     home.file."/cache/xdg/.keep".enable = false; # would land in ~/cache
 
     home.packages = [
+      inputs.bulla.packages.${host.system}.bulla
       inputs.llm-agents.packages.${host.system}.omp
       inputs.nota.packages.${host.system}.default
       pkgs.bun
@@ -99,13 +101,34 @@
 
       # The host's daemon recognizes plain requests to GitHub, sends them on encrypted, and
       # adds a token that the sandbox never sees; see lib/github.mjs.
-      git.settings = {
-        safe.directory = "*";
-        url."http://github.com/".insteadOf = [
-          "https://github.com/"
-          "git@github.com:"
-          "ssh://git@github.com/"
-        ];
+      git = {
+        signing = lib.mkIf (config.my.identity.bullaGitSignKey != null) {
+          key = lib.mkForce config.my.identity.bullaGitSignKey;
+          signer = lib.mkForce (
+            lib.getExe (
+              pkgs.writeShellApplication {
+                name = "bulla-temenos-git-sign";
+                runtimeInputs = [
+                  inputs.bulla.packages.${host.system}.bulla
+                  pkgs.openssh
+                ];
+                text = ''
+                  export BULLA_HUB_SOCKET="/run/box/bulla.sock"
+                  exec bulla git-sign "$@"
+                '';
+              }
+            )
+          );
+        };
+
+        settings = {
+          safe.directory = "*";
+          url."http://github.com/".insteadOf = [
+            "https://github.com/"
+            "git@github.com:"
+            "ssh://git@github.com/"
+          ];
+        };
       };
     };
 

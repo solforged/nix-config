@@ -75,6 +75,9 @@ let
       TEMENOS_GATEWAY_PORT = toString cfg.gatewayPort;
       TEMENOS_GH_BIN = lib.getExe pkgs.gh;
     }
+    // lib.optionalAttrs config.my.bulla.enable {
+      TEMENOS_BULLA_SOCK = config.my.bulla._resolvedTemenosSocket;
+    }
     // musePkg
     // llamaPkg;
     text = ''

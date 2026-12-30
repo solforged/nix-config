@@ -24,8 +24,8 @@ in
 
     authorizedKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = identity.fleetSshKeys ++ identity.yubikeySshKeys;
-      defaultText = lib.literalExpression "config.my.identity.fleetSshKeys ++ config.my.identity.yubikeySshKeys";
+      default = identity.fleetControllerKeys ++ identity.fleetSshKeys ++ identity.yubikeySshKeys;
+      defaultText = lib.literalExpression "config.my.identity.fleetControllerKeys ++ config.my.identity.fleetSshKeys ++ config.my.identity.yubikeySshKeys";
       description = ''
         Public keys allowed to log in over OpenSSH TCP 22 as the primary user.
         ~/.ssh/authorized_keys is reserved for Tern remote and ignored by sshd.

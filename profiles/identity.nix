@@ -31,8 +31,27 @@ in
       type = lib.types.nullOr lib.types.str;
       default = githubKey;
       description = ''
-        Default SSH public key (1Password GitHub signing key) passed to
-        Git user.signingkey on signing hosts.
+        Legacy default SSH public key (1Password GitHub signing key) used on
+        signing hosts before Bulla cutover.
+      '';
+    };
+
+    bullaGitSignKey = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Canonical Bulla Git commit/tag signing Ed25519 public key (TPM2-sealed
+        on nineveh, gated by WebAuthn passkeys). Populated during Bulla init.
+      '';
+    };
+
+    bullaAuthKey = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Canonical Bulla SSH auth / pam_rssh Ed25519 public key (domain-separated
+        from bullaGitSignKey). Authorized for remote sudo and sigil GitHub auth,
+        never for OpenSSH TCP 22 fleet login.
       '';
     };
 
@@ -42,8 +61,8 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = ''
-        Workstation SSH public keys trusted for Git commit signatures and
-        automatic signed pulls (1Password GitHub signing keys).
+        Primary SSH public keys trusted for Git commit signatures and automatic
+        signed pulls.
       '';
     };
 
@@ -51,8 +70,8 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = ''
-        Android Termux (neos) SSH public keys trusted to sign Git commits
-        and authorize pushes to main (never authorized for OpenSSH TCP 22).
+        Backup signing keys (Android Termux neos and optional sigil fallback)
+        trusted for Git commits when nineveh is offline (never TCP 22 OpenSSH).
       '';
     };
 
@@ -65,13 +84,31 @@ in
       '';
     };
 
+    leafTernKeys = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Leaf workstation hardware SSH public keys (e.g., aster Secure Enclave)
+        authorized for Tern remote (UDP 8376) only, never OpenSSH TCP 22.
+      '';
+    };
+
+    fleetControllerKeys = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Per-controller unattended hardware SSH public keys (amarna TPM2 via
+        ssh-tpm-agent and hyperion Secure Enclave via bulla-se-agent),
+        authorized for OpenSSH TCP 22 and Tern remote UDP 8376 fleet-wide.
+      '';
+    };
+
     fleetSshKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = ''
-        Shared 1Password Fleet SSH public key(s) exposed only on controller
-        hosts (hyperion, amarna) and authorized for OpenSSH TCP 22 and Tern
-        remote UDP 8376 fleet-wide.
+        Legacy shared 1Password Fleet SSH public key(s), kept during cutover
+        and emptied once fleetControllerKeys are provisioned.
       '';
     };
 
@@ -86,9 +123,25 @@ in
       default = [ ];
       example = [ "<KeyHandle>,<UserKey>,es256,+presence" ];
       description = ''
-        YubiKey FIDO2 registrations for NixOS pam_u2f (sudo and polkit),
-        generated with `pamu2fcfg -n -o pam://nix-config -i pam://nix-config`
+        YubiKey FIDO2 registrations for NixOS pam_u2f (local unlocked sudo and
+        polkit), generated with `pamu2fcfg -n -o pam://nix-config -i pam://nix-config`
         without the leading colon.
+      '';
+    };
+
+    yubikeyAgeRecipients = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "YubiKey PIV Slot 82 age recovery recipients (age-plugin-yubikey).";
+    };
+
+    fleetAgeRecipients = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Per-host hardware age recipients (age-plugin-se on macOS, age-plugin-tpm
+        on NixOS) used alongside yubikeyAgeRecipients for multi-recipient fnox
+        fleet secrets once 1Password is removed.
       '';
     };
   };
@@ -120,6 +173,13 @@ in
       "Ab+3bEg2uIQCFmh9QN6VbHsEMVLH8mbCYXnqAH3AUTJOqLYjOsSNhnxcZtSKmf3cd218VXhmWTKb21X2rZznoA==,CN7sqJcktzCykniWtyaEZxHvgokZyiM2t8h8qd/qi0lAzfklCxYqK9KTh8mg+bhI5XlJSEWV8bVdWNgSmLnvnQ==,es256,+presence"
       # Backup YubiKey 5C Nano (serial 27235456)
       "g/r9/x7wOJ4z1EUQkTr9NQZdrwh63TfAEeAaZ64bGaBujFuNL3fVKAeNevr+leGK9RO6ZlO2ThRqpn/rd/bSpg==,7+uJBGdJuknEtBVb4yBtpbs44f23BqNGcp/bLwm+1WpsuywiftfM2WGxtJbjJc6uOnR/s7sJeedB782qQwp+Fw==,es256,+presence"
+    ];
+
+    yubikeyAgeRecipients = [
+      # Primary YubiKey 5C Nano (serial 35904923, PIV Slot 82)
+      "age1tag1q2xxhz6gm9v3jvk2k4ud94fpa9p0l6rvg6fushf0zcpdcpdmdzgf5a3p3uw"
+      # Backup YubiKey 5C Nano (serial 27235456, PIV Slot 82)
+      "age1tag1qvjk8kdulzd5kxq7sxc2f85zw7lgkfa2v68suxrsfx5k7rpfzc0ry9fudtt"
     ];
   };
 }

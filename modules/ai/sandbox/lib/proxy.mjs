@@ -207,6 +207,8 @@ export async function createTemenosDaemon(options = {}) {
     reserved: [gatewayPort, Number(process.env.TEMENOS_BROKER_PORT || "8765")],
   });
 
+  const bullaSock = options.bullaSock ?? process.env.TEMENOS_BULLA_SOCK ?? "";
+
   const localLlm = createLocalLlmManager({
     museBin: options.museBin ?? process.env.TEMENOS_MUSE_BIN,
     llamaBin: options.llamaBin ?? process.env.TEMENOS_LLAMA_BIN,
@@ -686,10 +688,30 @@ export async function createTemenosDaemon(options = {}) {
     });
   }
 
+  function handleBullaConnection(client) {
+    client.on("error", () => {});
+    readSessionFrame(client, (frame, rest) => {
+      const session = lookupSession(frame);
+      if (!session || !bullaSock) {
+        client.destroy();
+        return;
+      }
+      const upstream = net.connect(bullaSock);
+      upstream.on("error", () => client.destroy());
+      upstream.on("connect", () => {
+        if (rest.length > 0) upstream.write(rest);
+        client.pipe(upstream);
+        upstream.pipe(client);
+      });
+      client.on("close", () => upstream.destroy());
+    });
+  }
+
   const paths = {
     proxy: join(runDir, "v.sock_3128"),
     gateway: join(runDir, "v.sock_4000"),
     guestCtrl: join(runDir, "v.sock_4001"),
+    bulla: join(runDir, "v.sock_4002"),
     hostCtl: join(runDir, "ctl.sock"),
   };
 
@@ -702,6 +724,7 @@ export async function createTemenosDaemon(options = {}) {
     listenUnix(paths.proxy, 0o600, handleProxyConnection),
     listenUnix(paths.gateway, 0o600, handleGatewayConnection),
     listenUnix(paths.guestCtrl, 0o600, handleGuestCtrlConnection),
+    listenUnix(paths.bulla, 0o600, handleBullaConnection),
     listenUnix(paths.hostCtl, 0o600, (conn) => {
       let buf = "";
       const reply = (message) => {

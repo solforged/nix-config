@@ -2,6 +2,7 @@
 { lib, ... }:
 {
   my = {
+    bulla.enable = lib.mkDefault true;
     cli.enable = lib.mkDefault true;
     fnox.enable = lib.mkDefault true;
     fonts.enable = lib.mkDefault true;

@@ -9,9 +9,19 @@
 let
   cfg = config.my.ssh;
   opCfg = config.my.onePassword;
+  bullaCfg = config.my.bulla;
 
-  useOpAgent = opCfg.enable && opCfg.sshAgent;
-  ternAuthorizedKeys = config.my.identity.phoneTernKeys ++ config.my.identity.fleetSshKeys;
+  useBullaFleet = bullaCfg.enable && bullaCfg.useForFleetSsh;
+  useOpAgent = !useBullaFleet && opCfg.enable && opCfg.sshAgent;
+  useHardwareAgent = useBullaFleet && bullaCfg.hardwareAgent.enable;
+
+  ternAuthorizedKeys =
+    config.my.identity.phoneTernKeys
+    ++ config.my.identity.leafTernKeys
+    ++ config.my.identity.fleetControllerKeys
+    ++ config.my.identity.fleetSshKeys;
+
+  quoteAgent = path: ''"${path}"'';
 
   # Quotes are required around the macOS path because OpenSSH splits unquoted
   # directive values on whitespace ("Group Containers").
@@ -71,7 +81,7 @@ in
         enable = true;
         enableDefaultConfig = false;
         # Use stock /usr/bin/ssh on macOS and system OpenSSH on NixOS (never
-        # shadow macOS OpenSSH or run a second ssh-agent alongside 1Password).
+        # shadow macOS OpenSSH or run a second ssh-agent).
         package = null;
         includes = [
           "config.d/*"
@@ -82,6 +92,14 @@ in
           "github.com" = {
             HostName = "github.com";
             User = "git";
+          }
+          // lib.optionalAttrs useHardwareAgent {
+            # Workstations use unattended per-host hardware keys for GitHub transport.
+            IdentityAgent = quoteAgent bullaCfg._resolvedHardwareSocket;
+          }
+          // lib.optionalAttrs (useBullaFleet && !useHardwareAgent) {
+            # Headless leaves (sigil) route GitHub SSH transport through Bulla approval.
+            IdentityAgent = quoteAgent bullaCfg._resolvedAgentSocket;
           };
 
           "*" = {
@@ -94,7 +112,11 @@ in
             ControlPath = "~/.ssh/cm-%C";
           }
           // (
-            if useOpAgent then
+            if useBullaFleet then
+              {
+                IdentityAgent = quoteAgent bullaCfg._resolvedAgentSocket;
+              }
+            else if useOpAgent then
               {
                 IdentityAgent = opIdentityAgent;
               }
@@ -106,11 +128,18 @@ in
           );
         }
         // lib.optionalAttrs cfg.fleetAliases (
-          lib.genAttrs fleetHosts (name: {
-            HostName = "${name}.ostrich-rigel.ts.net";
-            User = host.user;
-            Port = 22;
-          })
+          lib.genAttrs fleetHosts (
+            name:
+            {
+              HostName = "${name}.ostrich-rigel.ts.net";
+              User = host.user;
+              Port = 22;
+            }
+            // lib.optionalAttrs useHardwareAgent {
+              # Controllers reach all five hosts via unattended TPM2 / Secure Enclave keys.
+              IdentityAgent = quoteAgent bullaCfg._resolvedHardwareSocket;
+            }
+          )
         );
       };
     };

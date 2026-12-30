@@ -20,6 +20,7 @@ const PORTS = {
   proxy: 3128,
   gateway: 4000,
   ctrl: 4001,
+  bulla: 4002,
 };
 
 /** @type {Map<string, { token: string, servers: net.Server[], dir: string }>} */

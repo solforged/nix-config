@@ -71,8 +71,15 @@ in
 
     allowedSigners = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = identity.gitSigningKeys ++ identity.phoneSigningKeys;
-      defaultText = lib.literalExpression "config.my.identity.gitSigningKeys ++ config.my.identity.phoneSigningKeys";
+      default =
+        lib.optional (identity.bullaGitSignKey != null) identity.bullaGitSignKey
+        ++ identity.gitSigningKeys
+        ++ identity.phoneSigningKeys;
+      defaultText = lib.literalExpression ''
+        lib.optional (config.my.identity.bullaGitSignKey != null) config.my.identity.bullaGitSignKey
+        ++ config.my.identity.gitSigningKeys
+        ++ config.my.identity.phoneSigningKeys
+      '';
       description = ''
         SSH public keys trusted to sign commits applied automatically. When
         empty, evaluation succeeds and the updater fails closed at runtime.

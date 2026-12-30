@@ -11,6 +11,7 @@
       desktop = lib.mkDefault false;
       sshAgent = lib.mkDefault false;
     };
+    sudo.headless = lib.mkDefault true;
     tailscale.mode = lib.mkDefault "daemon";
   }
   // lib.optionalAttrs host.isDarwin {

@@ -152,6 +152,7 @@ function bwrapArgs(spec, { agentDir, socksDir, configDir }) {
     TEMENOS_SCOPE: spec.scope,
     TEMENOS_GATEWAY_URL: `http://127.0.0.1:${spec.gatewayPort}`,
     TEMENOS_CTL_SOCK: "/run/box/ctrl.sock",
+    BULLA_HUB_SOCKET: "/run/box/bulla.sock",
     TEMENOS_PORTS_SOCK: "/run/box-ports.sock",
     TEMENOS_RELOAD_FILE: "/run/box-ctl/reload.json",
   };

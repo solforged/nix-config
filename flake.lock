@@ -17,6 +17,26 @@
         "type": "github"
       }
     },
+    "bramble": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798582596,
+        "narHash": "sha256-m07tOdpklognheHL3oacwpflJYxdens5mUqkw4qbyfE=",
+        "owner": "bramble-sh",
+        "repo": "bramble",
+        "rev": "34479005da2b53f2e5a96796f9557e74cd1b3710",
+        "type": "github"
+      },
+      "original": {
+        "owner": "bramble-sh",
+        "repo": "bramble",
+        "type": "github"
+      }
+    },
     "brew-src": {
       "flake": false,
       "locked": {
@@ -31,6 +51,26 @@
         "owner": "Homebrew",
         "ref": "7.0.15",
         "repo": "brew",
+        "type": "github"
+      }
+    },
+    "bulla": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798568589,
+        "narHash": "sha256-DUmJ0BlZxXWdGOFEKaJa8XtvgWxlyZxa8sf3yHUPw/w=",
+        "owner": "solforged",
+        "repo": "bulla",
+        "rev": "392dfdc5e011ff32210566c4e50feba72f4caf2f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "solforged",
+        "repo": "bulla",
         "type": "github"
       }
     },
@@ -555,6 +595,8 @@
     },
     "root": {
       "inputs": {
+        "bramble": "bramble",
+        "bulla": "bulla",
         "determinate": "determinate",
         "disko": "disko",
         "home-manager": "home-manager",
