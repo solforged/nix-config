@@ -1,0 +1,10 @@
+{
+    "id": "solforgeWorkspaces",
+    "name": "Solforge Workspaces",
+    "description": "Workspace numbers as plain colored text",
+    "version": "1.0.0",
+    "author": "Solforge",
+    "type": "widget",
+    "capabilities": ["dankbar-widget"],
+    "component": "./Workspaces.qml"
+}

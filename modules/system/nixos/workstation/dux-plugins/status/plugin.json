@@ -1,0 +1,10 @@
+{
+    "id": "solforgeStatus",
+    "name": "Solforge Status",
+    "description": "Quiet text status: alerts on the bar, system details in a panel",
+    "version": "1.0.0",
+    "author": "Solforge",
+    "type": "widget",
+    "capabilities": ["dankbar-widget", "monitoring"],
+    "component": "./Status.qml"
+}

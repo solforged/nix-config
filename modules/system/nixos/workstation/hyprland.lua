@@ -15,10 +15,6 @@ hl.config({
     gaps_in = 5,
     gaps_out = 10,
     border_size = 2,
-    col = {
-      active_border = vars.active_border,
-      inactive_border = vars.inactive_border,
-    },
     resize_on_border = true,
     extend_border_grab_area = 8,
     hover_icon_on_border = true,
@@ -31,10 +27,6 @@ hl.config({
     blur = { enabled = false },
   },
   group = {
-    col = {
-      border_active = vars.active_border,
-      border_inactive = vars.inactive_border,
-    },
     groupbar = {
       font_family = vars.groupbar.font_family,
       font_size = 12,
@@ -45,12 +37,6 @@ hl.config({
       indicator_gap = 5,
       gaps_in = 5,
       gaps_out = 0,
-      text_color = vars.groupbar.text_color,
-      text_color_inactive = vars.groupbar.text_color_inactive,
-      col = {
-        active = vars.groupbar.active,
-        inactive = vars.groupbar.inactive,
-      },
       gradients = true,
       gradient_rounding = 0,
     },
@@ -101,6 +87,52 @@ hl.config({
   },
   xwayland = { force_zero_scaling = true },
 })
+
+-- Border and groupbar colors for one mode; the only place they are set. The
+-- solforgeMode shell plugin calls this on every mode change through
+-- `hyprctl eval 'solforge_set_mode("light")'`, so it must stay global.
+function solforge_set_mode(mode)
+  local colors = assert(vars.colors[mode], "solforge_set_mode: unknown mode " .. tostring(mode))
+  hl.config({
+    general = {
+      col = {
+        active_border = colors.active_border,
+        inactive_border = colors.inactive_border,
+      },
+    },
+    group = {
+      col = {
+        border_active = colors.active_border,
+        border_inactive = colors.inactive_border,
+      },
+      groupbar = {
+        text_color = colors.groupbar.text_color,
+        text_color_inactive = colors.groupbar.text_color_inactive,
+        col = {
+          active = colors.groupbar.active,
+          inactive = colors.groupbar.inactive,
+        },
+      },
+    },
+  })
+end
+
+-- Dux Shell owns the mode and saves it in session.json; follow it at load, dark if unreadable.
+local function session_is_light()
+  local state_home = os.getenv("XDG_STATE_HOME")
+  if not state_home or state_home == "" then
+    state_home = (os.getenv("HOME") or "") .. "/.local/state"
+  end
+  local file = io.open(state_home .. "/dms/session.json", "r")
+  if not file then
+    return false
+  end
+  local text = file:read("*a")
+  file:close()
+  return text:find('"isLightMode"%s*:%s*true') ~= nil
+end
+
+solforge_set_mode(session_is_light() and "light" or "dark")
 
 -- Crisp Omarchy-style motion curves and animations (speeds in tenths of a second).
 hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })
@@ -197,9 +229,11 @@ hl.on("window.move_to_workspace", function(win, ws)
   end, { timeout = 1, type = "oneshot" })
 end)
 
--- Dux Shell IPC chords (verified against dux-shell 2.1.2 IpcHandlers).
+-- Dux Shell IPC chords (verified against dux-shell 2.2.0 IpcHandlers). None needs a
+-- bar button; `control-center toggle` would, so that chord opens the status panel.
 hl.bind(mod .. " + space", hl.dsp.exec_cmd("dms ipc call launcher toggle"), { description = "Launcher" })
-hl.bind(mod .. " + ALT + space", hl.dsp.exec_cmd("dms ipc call control-center toggle"), { description = "Control center" })
+hl.bind(mod .. " + ALT + space", hl.dsp.exec_cmd("dms ipc call widget toggle solforgeStatus"), { description = "Status panel" })
+hl.bind(mod .. " + SHIFT + T", hl.dsp.exec_cmd("dms ipc call theme toggle"), { description = "Toggle light and dark" })
 hl.bind(mod .. " + CTRL + V", hl.dsp.exec_cmd("dms ipc call clipboard toggle"), { description = "Clipboard history" })
 hl.bind(mod .. " + Escape", hl.dsp.exec_cmd("dms ipc call powermenu toggle"), { description = "Power menu" })
 hl.bind(mod .. " + CTRL + L", hl.dsp.exec_cmd("dms ipc call lock lock"), { description = "Lock screen" })

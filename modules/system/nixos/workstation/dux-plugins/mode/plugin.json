@@ -1,0 +1,11 @@
+{
+    "id": "solforgeMode",
+    "name": "Solforge Mode",
+    "description": "Applies Dux's light or dark mode to Hyprland borders and the GTK 3 theme",
+    "version": "1.0.0",
+    "author": "Solforge",
+    "type": "daemon",
+    "capabilities": ["theme-sync"],
+    "component": "./Mode.qml",
+    "permissions": ["process"]
+}

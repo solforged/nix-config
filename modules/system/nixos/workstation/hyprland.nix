@@ -11,7 +11,7 @@ let
   themeCfg = config.my.theme;
   mono = themeCfg.font.mono;
 
-  dark = lib.importTOML "${themeCfg.source}/palettes/${themeCfg.name}-dark.toml";
+  palette = mode: lib.importTOML "${themeCfg.source}/palettes/${themeCfg.name}-${mode}.toml";
   rgb = c: "rgb(${lib.toLower (lib.removePrefix "#" c)})";
 
   # Hyprland 0.57 Lua config parses strings as single colors; gradients need
@@ -61,6 +61,24 @@ let
     ${lib.getExe pkgs.libnotify} -i "$file" "Screenshot saved" "$file"
   '';
 
+  # Border and groupbar colors for one mode; hyprland.lua applies them through
+  # solforge_set_mode().
+  modeColors =
+    mode:
+    let
+      p = palette mode;
+    in
+    {
+      active_border = parseGradient p.hyprland_active_border;
+      inactive_border = parseGradient p.hyprland_inactive_border;
+      groupbar = {
+        text_color = rgb p.foreground;
+        text_color_inactive = rgb p.muted;
+        active = rgb p.selection;
+        inactive = rgb p.lighter_background;
+      };
+    };
+
   summonApps = map (app: app.linux // { inherit (app) name key; }) config.my.summon.apps;
 
   summonHelpCmd = lib.escapeShellArgs [
@@ -76,15 +94,11 @@ let
     + lib.generators.toLua { } {
       monitor_scale = cfg.monitorScale;
       enable_gaming = config.my.gaming.enable;
-      active_border = parseGradient dark.hyprland_active_border;
-      inactive_border = parseGradient dark.hyprland_inactive_border;
-      groupbar = {
-        font_family = mono.name;
-        text_color = rgb dark.foreground;
-        text_color_inactive = rgb dark.muted;
-        active = rgb dark.selection;
-        inactive = rgb dark.lighter_background;
+      colors = {
+        dark = modeColors "dark";
+        light = modeColors "light";
       };
+      groupbar.font_family = mono.name;
       terminal_cmd = terminalCmd;
       screenshot_region_cmd = lib.getExe screenshotRegion;
       screenshot_full_cmd = lib.getExe screenshotFull;

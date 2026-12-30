@@ -9,7 +9,6 @@
 }:
 let
   cfg = config.my.nixos.workstation;
-  themeCfg = config.my.theme;
 in
 {
   imports = [
@@ -25,24 +24,6 @@ in
       default = "auto";
       example = 1.25;
       description = "Hyprland output scale for the catch-all monitor rule; prefer factors that divide the panel resolution evenly.";
-    };
-
-    wallpaper = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = "${themeCfg.source}/wallpapers/${themeCfg.name}-dark/1-fucina.png";
-      defaultText = lib.literalExpression ''
-        "''${config.my.theme.source}/wallpapers/''${config.my.theme.name}-dark/1-fucina.png"
-      '';
-      description = "Dark-mode desktop wallpaper seeded into Dux Shell and mirrored to Dux Greeter; set null to skip seeding.";
-    };
-
-    wallpaperLight = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = "${themeCfg.source}/wallpapers/${themeCfg.name}-light/1-fucina.png";
-      defaultText = lib.literalExpression ''
-        "''${config.my.theme.source}/wallpapers/''${config.my.theme.name}-light/1-fucina.png"
-      '';
-      description = "Light-mode desktop wallpaper seeded into Dux Shell and mirrored to Dux Greeter; set null to skip light seeding.";
     };
   };
 
@@ -60,6 +41,15 @@ in
         systemd = {
           enable = true;
           target = "graphical-session.target";
+        };
+
+        # Linked into /etc/xdg/quickshell/dms-plugins/<name>, which Dux scans for
+        # plugin.json. The name must equal that manifest's id: theme.nix keys the
+        # `enabled` flags in plugin_settings.json by it, and the bar lists it.
+        plugins = {
+          solforgeWorkspaces.src = ./dux-plugins/workspaces;
+          solforgeStatus.src = ./dux-plugins/status;
+          solforgeMode.src = ./dux-plugins/mode;
         };
       };
     };
