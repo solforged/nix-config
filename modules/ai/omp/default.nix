@@ -45,6 +45,7 @@ let
   extensionFiles = [
     "nous-portal.ts"
     "pty-pager-guard.ts"
+    "x-read.ts"
   ]
   ++ lib.optional (
     aiCfg.local.glimmer.enable || aiCfg.local.glimmerGguf.enable

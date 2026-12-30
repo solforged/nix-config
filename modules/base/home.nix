@@ -9,7 +9,19 @@
 {
   hm = {
     config = {
-      xdg.enable = true;
+      xdg = {
+        enable = true;
+      }
+      // lib.optionalAttrs host.isNixos {
+        # Freedesktop standard dirs (~/Desktop, ~/Documents, ~/Downloads, …).
+        # `xdg.enable` only sets the XDG base directories; nothing else
+        # creates these (Hyprland has no first-run setup, unlike GNOME/KDE).
+        # Darwin already has them natively.
+        userDirs = {
+          enable = true;
+          createDirectories = true;
+        };
+      };
 
       home = {
         username = host.user;
