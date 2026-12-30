@@ -88,8 +88,9 @@ const HOME_LINK = join(STATE_DIR, "home");
 const SEEDS_DIR = join(STATE_DIR, "seeds");
 // The image and session home this CLI was built with, and the flake source that builds them.
 const GUEST_IMAGE = process.env.TEMENOS_GUEST_IMAGE || "";
+const GUEST_IMAGE_DRV = process.env.TEMENOS_GUEST_IMAGE_DRV || "";
 const GUEST_HOME = process.env.TEMENOS_GUEST_HOME || "";
-const GUEST_FLAKE = process.env.TEMENOS_GUEST_FLAKE || "";
+const GUEST_HOME_DRV = process.env.TEMENOS_GUEST_HOME_DRV || "";
 const SRC = join(HOME, "src");
 const CHECKOUTS = join(HOME, "checkouts");
 const OVNFS_STATE = join(HOME, ".local", "state", "ovnfs");
@@ -456,14 +457,15 @@ function ensureNixToken(configDir) {
 
 const isCurrent = (link, expected) => existsSync(link) && realpathSync(link) === expected;
 
-// Builds from the flake source this CLI came from, not from a working tree that has
-// moved on or that an agent is editing.
-function ensureBuilt(link, expected, attr, what) {
+// Builds the derivation the installed configuration evaluated to, from its .drv path. It
+// is not evaluated again: a flake built with overridden inputs would otherwise produce a
+// different output path than the one this CLI was installed with.
+function ensureBuilt(link, expected, drv, what) {
   if (!isCurrent(link, expected)) {
     mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
     console.error(`temenos: building ${what} for this configuration (a minute or two)...`);
     const build = () =>
-      spawnSync("nix", ["build", "--out-link", link, `${GUEST_FLAKE}#${attr}`], {
+      spawnSync("nix", ["build", "--out-link", link, `${drv}^out`], {
         stdio: "inherit",
       }).status === 0;
     // A Linux builder that runs out of disk cleans up during the build, which can delete
@@ -480,11 +482,12 @@ function ensureBuilt(link, expected, attr, what) {
 }
 
 function ensureGuestImage() {
-  const image = ensureBuilt(GUEST_LINK, GUEST_IMAGE, "temenos-guest", "the sandbox image");
+  const image = ensureBuilt(GUEST_LINK, GUEST_IMAGE, GUEST_IMAGE_DRV, "the sandbox image");
   return { ...JSON.parse(readFileSync(join(image, "manifest.json"), "utf8")), image };
 }
 
-const ensureSessionHome = () => ensureBuilt(HOME_LINK, GUEST_HOME, "temenos-home", "the sandbox's programs");
+const ensureSessionHome = () =>
+  ensureBuilt(HOME_LINK, GUEST_HOME, GUEST_HOME_DRV, "the sandbox's programs");
 
 // Disk files are sparse: they take up only what the guest has written.
 function ensureExt4Disk(path, label, sizeMb) {

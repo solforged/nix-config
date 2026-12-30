@@ -94,6 +94,16 @@ let
     '';
   };
 
+  # A derivation file needed at runtime without making the switch build its output. The
+  # source context keeps the .drv and its input closure in the store; the CLI builds its
+  # output on demand, from the exact inputs this configuration was evaluated with.
+  keepDrv =
+    drv:
+    let
+      path = builtins.unsafeDiscardStringContext drv.drvPath;
+    in
+    builtins.appendContext path { "${path}" = { path = true; }; };
+
   hypervisorPackages =
     if host.isDarwin then
       [ pkgs.vfkit ]
@@ -134,8 +144,9 @@ let
       TEMENOS_WIKI = aiCfg.memory.dataDir;
       TEMENOS_AGENTS = "${aiCfg.instructions}";
       TEMENOS_GUEST_IMAGE = builtins.unsafeDiscardStringContext guest.bundle.outPath;
+      TEMENOS_GUEST_IMAGE_DRV = keepDrv guest.bundle;
       TEMENOS_GUEST_HOME = builtins.unsafeDiscardStringContext guestHome.outPath;
-      TEMENOS_GUEST_FLAKE = "path:${inputs.self}";
+      TEMENOS_GUEST_HOME_DRV = keepDrv guestHome;
       TEMENOS_VCPU = toString cfg.vcpu;
       TEMENOS_MEM = toString cfg.mem;
     }
