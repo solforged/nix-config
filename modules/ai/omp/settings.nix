@@ -20,7 +20,6 @@ in
   overrides = {
     # Only the session's cache check can turn the microphone on.
     stt.enabled = false;
-    retry.fallbackChains =
-      lib.optionalAttrs local.glimmer.enable { ${gguf} = [ ]; };
+    retry.fallbackChains = lib.optionalAttrs local.glimmer.enable { ${gguf} = [ ]; };
   };
 }

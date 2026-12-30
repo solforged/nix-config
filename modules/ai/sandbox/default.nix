@@ -102,7 +102,11 @@ let
     let
       path = builtins.unsafeDiscardStringContext drv.drvPath;
     in
-    builtins.appendContext path { "${path}" = { path = true; }; };
+    builtins.appendContext path {
+      "${path}" = {
+        path = true;
+      };
+    };
 
   hypervisorPackages =
     if host.isDarwin then
