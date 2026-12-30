@@ -80,19 +80,18 @@ fnox --non-interactive provider test op
 ```
 
 5. On interactive Macs, grant Accessibility permission in System Settings > Privacy & Security > Accessibility to the store `skhd` binary listed in `~/Library/LaunchAgents/org.nixos.skhd.plist` so the Caps Lock (`F13`) app-summon leader stays running.
-6. Connect the OKF v0.3 personal wiki (`~/wiki`) to Obsidian Sync via `obsidian-headless` (`ob`), then scaffold any missing starter files:
+6. Connect the personal vault (`~/wiki`) to Obsidian Sync via `obsidian-headless` (`ob`):
 
 ```sh
 ob login
 mkdir -p ~/wiki
 ob sync-setup --vault "<vault-name>" --path ~/wiki --device-name "$(hostname -s)"
-memo init
-memo lint
+nota
 ```
 
-Start the continuous sync daemon once linked (`launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.obsidian-sync"` on macOS, or `systemctl --user start obsidian-sync` on NixOS). When opening `~/wiki` in Obsidian desktop, keep Obsidian's built-in Sync plugin disabled for that vault so it does not compete with `ob`, disable `[[Wikilinks]]`, and set **New link format** to **Relative path to file**. On Android, sync through the Obsidian app and point `MEMORY_DIR` in Termux at the vault under `~/storage/shared/`.
+Start the continuous sync daemon once linked (`launchctl kickstart -k "gui/$(id -u)/org.nix-community.home.obsidian-sync"` on macOS, or `systemctl --user start obsidian-sync` on NixOS). When opening `~/wiki` in Obsidian desktop, keep Obsidian's built-in Sync plugin disabled for that vault so it does not compete with `ob`. On Android, sync through the Obsidian app and point `MEMORY_DIR` in Termux at the vault under `~/storage/shared/`.
 
-On hosts with omp dictation, the sync daemon enables **Sync all other types** (`unsupported` in `ob sync-status --path ~/wiki`) for the [personal dictionary](fleet.md). This includes other non-hidden file types across the vault, not just JSON. Existing attachment selections and folder exclusions stay in effect.
+The sync daemon enables **Sync all other types** (`unsupported` in `ob sync-status --path ~/wiki`) so Nota's append-only JSONL logs under `~/wiki/data/` and the [personal dictionary](fleet.md) under `~/wiki/vocabulary/` sync across hosts without merge conflicts. Existing attachment selections and folder exclusions stay in effect; you can exclude `data` in Obsidian's settings if you want to keep raw JSONL directories out of search and graph views.
 
 ## Updates and rollback
 

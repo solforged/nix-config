@@ -51,7 +51,7 @@ let
   ) "glimmer-provider.mts"
   ++ lib.optional aiCfg.local.glimmer.enable "muse-glimmer.ts"
   ++ lib.optional aiCfg.local.glimmerGguf.enable "llama-glimmer.ts"
-  ++ lib.optional (aiCfg.memory.enable && aiCfg.memory.tool == "memo") "memory-wake.ts"
+  ++ lib.optional aiCfg.memory.enable "nota.ts"
   ++ lib.optional aiCfg.sandbox.enable "temenos.ts";
 
   # Interpolate the source so the file keeps path context: a `+` path drops

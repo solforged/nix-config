@@ -90,21 +90,8 @@ let
         "SessionStart"
       ];
       value = [
-        (hook (
-          if aiCfg.memory.tool == "hy" then
-            "~/.local/bin/hy rules --harness claude"
-          else
-            "~/.local/bin/nix-config-memory-wake --harness claude"
-        ) 10)
+        (hook "${lib.getExe aiCfg.memory.package} rules --harness claude" 10)
       ];
-    }
-    {
-      enable = aiCfg.memory.enable && aiCfg.memory.tool == "memo";
-      path = [
-        "hooks"
-        "UserPromptSubmit"
-      ];
-      value = [ (hook "~/.local/bin/nix-config-memory-wake --event prompt --harness claude" 5) ];
     }
     {
       # Opt-in per repo: silent unless the edited file's repo has a .vale.ini.
@@ -169,6 +156,10 @@ in
           format = "json";
           overrides = settings;
           pruneKeys = map (feature: feature.path) disabledFeatures ++ [
+            [
+              "hooks"
+              "UserPromptSubmit"
+            ]
             [
               "hooks"
               "WorktreeCreate"

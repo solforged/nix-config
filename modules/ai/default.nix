@@ -11,9 +11,7 @@ let
     lib.filterAttrs (_name: type: type == "directory") (builtins.readDir skillsDir)
   );
   hooks = import ./hooks {
-    inherit lib pkgs;
-    memoryDir = if cfg.memory.enable then cfg.memory.dataDir else null;
-    memoryValeConfig = if cfg.memory.enable then cfg.memory.valeConfig else null;
+    inherit pkgs;
   };
 in
 {
@@ -89,7 +87,7 @@ in
         antigravity.enable = lib.mkDefault true;
         claudeCode.enable = lib.mkDefault true;
         insights.enable = lib.mkDefault true;
-        memory.enable = lib.mkDefault false;
+        memory.enable = lib.mkDefault true;
         omp.enable = lib.mkDefault true;
         ovnfs.enable = lib.mkDefault true;
         sandbox.enable = lib.mkDefault true;

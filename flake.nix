@@ -42,8 +42,8 @@
     # Do not override nixpkgs: following our nixpkgs invalidates cache.numtide.com hits.
     llm-agents.url = "github:numtide/llm-agents.nix";
 
-    memory-wiki = {
-      url = "github:solforged/memory-wiki";
+    nota = {
+      url = "github:solforged/nota";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -78,7 +78,7 @@
               pkgs
               prose
               ;
-            inherit (inputs) memory-wiki;
+            inherit (inputs) nota;
           };
         in
         {

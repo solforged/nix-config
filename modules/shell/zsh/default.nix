@@ -72,6 +72,10 @@ in
                 extended = true;
               };
 
+              envExtra = ''
+                source ${./nix-gh-token.zsh}
+              '';
+
               # Re-assert user and Homebrew PATH precedence after macOS /etc/zprofile
               # runs path_helper (which moves /usr/local/bin and /usr/bin to the front).
               profileExtra = lib.mkIf host.isDarwin (

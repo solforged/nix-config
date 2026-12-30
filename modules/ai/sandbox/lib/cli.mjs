@@ -74,7 +74,7 @@ const STATE_DIR = process.env.TEMENOS_STATE_DIR || join(HOME, ".local", "state",
 const RUN_DIR = process.env.TEMENOS_RUN_DIR || join(STATE_DIR, "r");
 const CONFIG_DIR = join(STATE_DIR, "config");
 const PORTAL_DIR = join(STATE_DIR, "portal");
-// Transcripts of memory-off and isolated sessions, out of reach of the memo harvest.
+// Transcripts of memory-off and isolated sessions stay out of host session directories.
 const PRIVATE_SESSIONS_DIR = join(STATE_DIR, "sessions");
 const NATIVE_DIR = join(STATE_DIR, "darwin");
 const NATIVE_CACHES_DIR = join(STATE_DIR, "darwin-caches");
@@ -1876,7 +1876,7 @@ Usage:
 Flags:
   --scope=cwd|src          What the session sees (default: cwd = this project; src = also ~/src, read-only)
   --memory=rw|ro|off       Bridge ~/wiki memory (default: rw)
-  --no-memory              Shorthand for --memory=off (also isolates session from memo harvest)
+  --no-memory              Shorthand for --memory=off (also isolates session transcripts)
   --net=<policy>           open (default) | llm-only | off | allow:host1,host2
   --walled                 Shorthand for --net=llm-only
   --github=ro|rw|off       What git and gh may do as you (default: ro, or off with --isolated)

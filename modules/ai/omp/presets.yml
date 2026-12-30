@@ -15,6 +15,7 @@ modelRoles:
   vision: openai-codex/gpt-6.3-astra:medium
   web: openai-codex/gpt-6-luna
   widget: anthropic/claude-haiku-5-5:low
+modelPreset: stencil
 modelPresets:
   anthropic:
     defaultThinkingLevel: high
@@ -45,6 +46,23 @@ modelPresets:
       vision: openai-codex/gpt-6.3-astra:medium
       web: openai-codex/gpt-6-luna
       widget: openai-codex/gpt-6-luna:low
+  stencil:
+    defaultThinkingLevel: high
+    modelRoles:
+      advisor: stencil/google/gemini-4-neon:xhigh
+      commit: stencil/anthropic/claude-haiku-5-5:medium
+      default: stencil/deepseek/deepseek-v4.1-flash:high
+      image: stencil/xai/grok-imagine-image-2.0
+      judge: stencil/jev-1.16.0
+      memory: stencil/deepseek/deepseek-v4.1-flash:low
+      plan: stencil/anthropic/claude-opus-5-6:high
+      slow: stencil/anthropic/claude-opus-5-6:xhigh
+      smol: stencil/deepseek/deepseek-v4.1-flash:low
+      task: stencil/deepseek/deepseek-v4.1-flash
+      tiny: stencil/anthropic/claude-haiku-5-5:low
+      vision: stencil/anthropic/claude-opus-5-6:medium
+      web: web/parallel
+      widget: stencil/anthropic/claude-haiku-5-5:low
   default:
     defaultThinkingLevel: high
     modelRoles:

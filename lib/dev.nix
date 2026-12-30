@@ -2,7 +2,7 @@
   self,
   nixpkgs,
   pkgs,
-  memory-wiki,
+  nota,
   prose ? import ./vale.nix { inherit pkgs; },
 }:
 let
@@ -202,7 +202,7 @@ in
           touch "$out"
         '';
 
-    memory-tests = memory-wiki.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    memory-tests = nota.checks.${pkgs.stdenv.hostPlatform.system}.conform;
   }
   // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
     vm-security = pkgs.testers.runNixOSTest {

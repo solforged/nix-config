@@ -20,24 +20,13 @@ export function parseValePath(argv) {
   return idx >= 0 && argv[idx + 1] ? argv[idx + 1] : "vale";
 }
 
-export function findConfig(file, env = process.env) {
+export function findConfig(file) {
   for (let dir = dirname(file); ; dir = dirname(dir)) {
     for (const name of CONFIG_NAMES) {
       const candidate = join(dir, name);
       if (existsSync(candidate)) return { configPath: candidate, cwd: dir };
     }
     if (dir === parse(dir).root) break;
-  }
-
-  // Fall back to the wiki Vale config for curated pages under $MEMORY_DIR
-  // (skipping raw daily/ scratch logs).
-  const memDir = env.MEMORY_DIR ? resolve(env.MEMORY_DIR) : "";
-  const memCfg = env.MEMO_VALE_CONFIG || "";
-  if (memDir && memCfg && existsSync(memCfg)) {
-    const rel = relative(memDir, resolve(file));
-    const inVault = rel !== "" && !rel.startsWith("..") && !rel.startsWith("/");
-    const inDaily = rel === "daily" || rel.startsWith("daily/") || rel.startsWith("daily\\");
-    if (inVault && !inDaily) return { configPath: memCfg, cwd: memDir };
   }
   return null;
 }

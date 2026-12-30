@@ -317,26 +317,6 @@
         "type": "github"
       }
     },
-    "memory-wiki": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797802984,
-        "narHash": "sha256-pi3JuIhWd+y2HykBuzjrELiHheEymI7ttq++PKissQ4=",
-        "owner": "solforged",
-        "repo": "memory-wiki",
-        "rev": "5059468d1245c5ac366fea3752fb47aeac2d469e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "solforged",
-        "repo": "memory-wiki",
-        "type": "github"
-      }
-    },
     "microvm": {
       "inputs": {
         "nixpkgs": [
@@ -511,6 +491,26 @@
         "type": "github"
       }
     },
+    "nota": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798501139,
+        "narHash": "sha256-+68aTcQIzLtFy7gsqhWnih3l9KiqABcM1c7e1/3MaQw=",
+        "owner": "solforged",
+        "repo": "nota",
+        "rev": "95c6b28d478ecb8051429044e468c127a19ecade",
+        "type": "github"
+      },
+      "original": {
+        "owner": "solforged",
+        "repo": "nota",
+        "type": "github"
+      }
+    },
     "periplus": {
       "inputs": {
         "nixpkgs": [
@@ -560,11 +560,11 @@
         "home-manager": "home-manager",
         "lanzaboote": "lanzaboote",
         "llm-agents": "llm-agents",
-        "memory-wiki": "memory-wiki",
         "microvm": "microvm",
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs_4",
+        "nota": "nota",
         "periplus": "periplus",
         "solforge-theme": "solforge-theme"
       }

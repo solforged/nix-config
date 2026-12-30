@@ -10,9 +10,6 @@
   pkgs,
   ...
 }:
-let
-  memo = import ../../modules/ai/sandbox/memo.nix { inherit inputs lib pkgs; };
-in
 {
   imports = [ ../../profiles/base.nix ];
 
@@ -68,7 +65,7 @@ in
 
     home.packages = [
       inputs.llm-agents.packages.${host.system}.omp
-      memo
+      inputs.nota.packages.${host.system}.default
       pkgs.bun
       pkgs.chromium
       pkgs.imagemagick

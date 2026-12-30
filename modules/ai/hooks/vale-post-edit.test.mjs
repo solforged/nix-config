@@ -83,22 +83,19 @@ fi
   }
 });
 
-test("findConfig falls back to MEMO_VALE_CONFIG for curated wiki pages and skips daily logs", () => {
-  const dir = mkdtempSync(join(tmpdir(), "vale-wiki-"));
+test("findConfig walks up for .vale.ini and returns null when none exists", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vale-cfg-"));
   try {
-    const vault = join(dir, "wiki");
-    mkdirSync(join(vault, "daily"), { recursive: true });
-    mkdirSync(join(vault, "projects"), { recursive: true });
-    const wikiCfg = join(dir, "vale.ini");
-    writeFileSync(wikiCfg, "MinAlertLevel = suggestion\n");
+    const nested = join(dir, "repo", "docs");
+    mkdirSync(nested, { recursive: true });
+    const repoCfg = join(dir, "repo", ".vale.ini");
+    writeFileSync(repoCfg, "MinAlertLevel = warning\n");
 
-    const env = { MEMORY_DIR: vault, MEMO_VALE_CONFIG: wikiCfg };
-    assert.deepEqual(findConfig(join(vault, "projects", "foo.md"), env), {
-      configPath: wikiCfg,
-      cwd: vault,
+    assert.deepEqual(findConfig(join(nested, "guide.md")), {
+      configPath: repoCfg,
+      cwd: join(dir, "repo"),
     });
-    assert.equal(findConfig(join(vault, "daily", "2026-12-19.md"), env), null);
-    assert.equal(findConfig(join(dir, "outside.md"), env), null);
+    assert.equal(findConfig(join(dir, "outside.md")), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

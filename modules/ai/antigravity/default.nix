@@ -55,35 +55,20 @@ in
           format = "json";
           overridesFiles = [ ./hooks.json ];
           overrides = lib.optionalAttrs aiCfg.memory.enable {
-            memory-wake = {
-              SessionStart = [
-                {
-                  type = "command";
-                  command =
-                    if aiCfg.memory.tool == "hy" then
-                      "~/.local/bin/hy rules --harness agy"
-                    else
-                      "~/.local/bin/nix-config-memory-wake --harness agy";
-                  timeout = 10;
-                }
-              ];
-            }
-            // lib.optionalAttrs (aiCfg.memory.tool == "memo") {
-              PreInvocation = [
-                {
-                  type = "command";
-                  command = "~/.local/bin/nix-config-memory-wake --event prompt --harness agy";
-                  timeout = 5;
-                }
-              ];
-            };
+            nota.SessionStart = [
+              {
+                type = "command";
+                command = "${lib.getExe aiCfg.memory.package} rules --harness agy";
+                timeout = 10;
+              }
+            ];
           };
           pruneKeys = [
             "memory-wiki"
+            "memory-wake"
             "tessera"
           ]
-          ++ lib.optional (!aiCfg.memory.enable) "memory-wake"
-          ++ lib.optional (aiCfg.memory.tool == "hy") "memory-wake.PreInvocation";
+          ++ lib.optional (!aiCfg.memory.enable) "nota";
           mode = "600";
         };
 
