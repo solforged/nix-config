@@ -127,6 +127,9 @@ let
     clockDateFormat = "ddd d";
 
     barConfigs = [ dmsBar ];
+  }
+  // lib.optionalAttrs config.services.fprintd.enable {
+    enableFprint = true;
   };
 
   # Keys verified against dux-shell 2.2.0 SessionSpec.js and SharedSessionSpec.js.

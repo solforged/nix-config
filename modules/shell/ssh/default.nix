@@ -127,6 +127,20 @@ in
               }
           );
         }
+        // lib.optionalAttrs useHardwareAgent {
+          # Tern remote and OpenSSH over MagicDNS FQDNs or Tailscale IPs use the
+          # workstation's unattended hardware key instead of bulla-auth.
+          "*.ostrich-rigel.ts.net 100.* fd7a:115c:a1e0:*" = {
+            IdentityAgent = quoteAgent bullaCfg._resolvedHardwareSocket;
+          };
+        }
+        // lib.optionalAttrs (useHardwareAgent && !cfg.fleetAliases) {
+          # Leaf workstations (aster) still match fleet shortnames for Tern
+          # remote without adding outbound OpenSSH TCP 22 host aliases.
+          ${lib.concatStringsSep " " fleetHosts} = {
+            IdentityAgent = quoteAgent bullaCfg._resolvedHardwareSocket;
+          };
+        }
         // lib.optionalAttrs cfg.fleetAliases (
           lib.genAttrs fleetHosts (
             name:

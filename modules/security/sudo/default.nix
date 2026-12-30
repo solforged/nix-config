@@ -23,8 +23,8 @@
 
     enableRssh = lib.mkOption {
       type = lib.types.bool;
-      default = true;
-      description = "Enable pam_rssh against /etc/nix-config/sudo-authorized-keys when my.identity.bullaAuthKey is populated.";
+      default = host.isNixos;
+      description = "Enable pam_rssh against /etc/nix-config/sudo-authorized-keys when my.identity.bullaAuthKey is populated (defaults to NixOS until verified on macOS under SIP).";
     };
   };
 }

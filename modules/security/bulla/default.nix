@@ -203,7 +203,9 @@ in
         };
       })
 
-      # macOS: LaunchAgents supporting both Aqua (desktop) and Background (headless) sessions.
+      # macOS: Background LaunchAgents managed in user/<uid> by
+      # modules/system/darwin/launchd.nix so sockets stay alive across locked
+      # screens and on headless Macs without racing gui/<uid> duplicates.
       (lib.optionalAttrs host.isDarwin {
         launchd.user.agents = {
           bulla-agent = {
@@ -226,10 +228,7 @@ in
               ];
               KeepAlive = true;
               RunAtLoad = true;
-              LimitLoadToSessionType = [
-                "Aqua"
-                "Background"
-              ];
+              LimitLoadToSessionType = "Background";
               StandardErrorPath = "${homeDir}/Library/Logs/bulla-agent.log";
             };
           };
@@ -241,8 +240,6 @@ in
               ProgramArguments = [
                 (lib.getExe seAgentPkg.pkg)
                 "serve"
-                "--tag"
-                cfg.hardwareAgent.seTag
                 "--comment"
                 "${host.name}-se"
                 "--socket"
@@ -250,10 +247,7 @@ in
               ];
               KeepAlive = true;
               RunAtLoad = true;
-              LimitLoadToSessionType = [
-                "Aqua"
-                "Background"
-              ];
+              LimitLoadToSessionType = "Background";
               StandardErrorPath = "${homeDir}/Library/Logs/bulla-se-agent.log";
             };
           };

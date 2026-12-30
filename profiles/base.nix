@@ -2,7 +2,11 @@
 { lib, ... }:
 {
   my = {
-    bulla.enable = lib.mkDefault true;
+    bulla = {
+      enable = lib.mkDefault true;
+      useForGitSigning = lib.mkDefault true;
+      useForFleetSsh = lib.mkDefault true;
+    };
     cli.enable = lib.mkDefault true;
     fnox.enable = lib.mkDefault true;
     fonts.enable = lib.mkDefault true;

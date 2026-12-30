@@ -69,6 +69,10 @@ in
       fileSystems = [ "/" ];
     };
 
+    # DigitalPersona U.are.U 4500 via libfprint for Bramble unlock;
+    # PAM fprintAuth stays opt-in per service (see modules/security/sudo/nixos.nix).
+    fprintd.enable = true;
+
     # WebHID access for Keychron Q6 Max (3434:*) and ALSA hardware PCM pin for
     # Razer Leviathan V2 X (1532:054a) paired with PipeWire soft-mixer below.
     udev.packages = [

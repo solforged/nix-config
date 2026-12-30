@@ -147,6 +147,9 @@ in
   };
 
   config.my.identity = {
+    bullaGitSignKey = lib.mkDefault "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICQz6YJ3igG3/WczLENjMEr1kud56OH5xju6f+9PCtTj bulla-git-sign";
+    bullaAuthKey = lib.mkDefault "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK9XC61FKd7HWPKmj72+gngCQtfanSZaCqnAtL3Ji/jv bulla-auth";
+
     gitSigningKeys = [ githubKey ];
 
     phoneSigningKeys = [
@@ -155,6 +158,18 @@ in
 
     phoneTernKeys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN5zfeDNhvOjWlUjn6ApSmgwE13J8odpvIr2NZW0ZmnC tern@localhost"
+    ];
+
+    leafTernKeys = [
+      # aster (Apple Silicon Secure Enclave, Tern remote UDP 8376 only)
+      "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFVEDHY8gGp+UjhnmNkqQaRuTVg5COHpN9SOnnib3qz6eXg2DP3NqgLZ84taWaqIFpHgFDMPHZWE1KVSflEtApk= aster-se"
+    ];
+
+    fleetControllerKeys = [
+      # amarna (AMD fTPM via ssh-tpm-agent)
+      "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLcq/5whC4d8lr31oDemncAt3vmphFNTlfPmcccaYXsYSbvEojEw2OmVzKlXacJVSA1QXlXzAPNSBt2t9Ti1vtU= amarna-tpm"
+      # hyperion (Apple Silicon Secure Enclave via bulla-se-agent)
+      "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBIzxivNdFeZMjB4kvDF41U37XarLIOi9MXejGrI0UmTkdZrcenvZWh8Qy/Ru7I+a8Fw6dkn1Pw4vW5r48Vdwad0= hyperion-se"
     ];
 
     fleetSshKeys = [
@@ -180,6 +195,19 @@ in
       "age1tag1q2xxhz6gm9v3jvk2k4ud94fpa9p0l6rvg6fushf0zcpdcpdmdzgf5a3p3uw"
       # Backup YubiKey 5C Nano (serial 27235456, PIV Slot 82)
       "age1tag1qvjk8kdulzd5kxq7sxc2f85zw7lgkfa2v68suxrsfx5k7rpfzc0ry9fudtt"
+    ];
+
+    fleetAgeRecipients = [
+      # amarna (AMD fTPM via age-plugin-tpm)
+      "age1tag1q204ser8ndwul9mqjqfldrptnhwkemjy4zmudu3xdxcmkaghzwefy982sue"
+      # hyperion (Apple Silicon Secure Enclave via age-plugin-se)
+      "age1se1q0m9ed853lzq6fzrdt2n9dlu2lf55lp4kjwgawwsf7sq0ut4dkn2278srwp"
+      # aster (Apple Silicon Secure Enclave via age-plugin-se)
+      "age1se1qfyp22jylj6cpkevsdwcavz42hall9ajfp9ldj28devmhf08wwssyrajanz"
+      # sigil (Apple Silicon Secure Enclave via age-plugin-se)
+      "age1se1qg22vsmje0kxw4v3p77ys5lzy2s3zlfy9kjk0dxeprx5s4qgtfc9g4s4u38"
+      # nineveh (AMD fTPM via age-plugin-tpm)
+      "age1tag1qf7t2jry7uwh3pjvp97ex86jjasgkpmrjlf7nmlandpxazsvwenn79jh4th"
     ];
   };
 }

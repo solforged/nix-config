@@ -8,7 +8,7 @@ Tailscale SSH stays disabled (`--ssh=false`) across every host. Credentials spli
 
 ### Plane 1: Routine fleet SSH (TCP 22) and workstation GitHub transport
 
-Controllers and workstations use unattended hardware-bound per-host keys. On `amarna`, `ssh-tpm-agent` seals a key to TPM2 Secure Boot PCR 7. On `hyperion` and `aster`, `bulla-se-agent` stores a non-exportable P-256 key in Apple's Secure Enclave with `AfterFirstUnlock` and no Touch ID prompt. Static public keys stay in `profiles/identity.nix` so host-to-host SSH never depends on `nineveh`.
+Controllers and workstations use unattended hardware-bound per-host keys. On `amarna`, `ssh-tpm-agent` seals a P-256 key inside the host TPM2. On `hyperion` and `aster`, `bulla-se-agent` stores a non-exportable P-256 key in Apple's Secure Enclave with `AfterFirstUnlock` and no Touch ID prompt. Static public keys stay in `profiles/identity.nix` so host-to-host SSH never depends on `nineveh`.
 
 ### Plane 2: Tern remote (UDP 8376)
 
@@ -43,7 +43,7 @@ Shared agent secrets in `fnox` use multi-recipient `age` encrypted to every host
 Local and remote `sudo` no longer stall on unreachable desk prompts:
 
 - On NixOS (`amarna`, `nineveh`), `sudo-rs` sets `timestamp_timeout=10` and preserves `SSH_AUTH_SOCK`. A `pam_exec` gate (`nix-config-pam-is-remote`) checks `SSH_CONNECTION`, `SSH_TTY`, `tern-remote.service`/`sshd.service` cgroups, and `hyprlock`. Local unlocked sessions tap the plugged-in YubiKey Nano (`pam_u2f`); remote, Tern, locked, or headless sessions skip `pam_u2f` and authenticate through `pam_rssh` (`bulla-auth` passkey approval) with password fallback.
-- On macOS (`hyperion`, `aster`, `sigil`), `sigil` disables `pam_tid` (`my.sudo.headless = true`). Workstations gate `pam_reattach` and `pam_tid` behind `nix-config-pam-is-remote` (checking SSH env, `tern remote serve` ancestor, and `CGSSessionScreenIsLocked`) so remote sessions route straight to `pam_rssh` and password fallback.
+- On macOS (`hyperion`, `aster`, `sigil`), `sigil` disables `pam_tid` (`my.sudo.headless = true`). Workstations use OpenPAM `pam_reattach` with `ignore_ssh` plus native `pam_tid` (which skips SSH and locked sessions automatically); `my.sudo.enableRssh` defaults to NixOS until `libpam_rssh.dylib` is verified under macOS SIP.
 
 ## Git signing, phone backup, and `auto-update`
 
