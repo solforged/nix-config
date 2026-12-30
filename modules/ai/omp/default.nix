@@ -35,7 +35,8 @@ let
   ]
   ++ lib.optional aiCfg.local.glimmer.enable "muse-glimmer.ts"
   ++ lib.optional aiCfg.local.glimmerGguf.enable "llama-glimmer.ts"
-  ++ lib.optional aiCfg.memory.enable "memory-wake.ts";
+  ++ lib.optional aiCfg.memory.enable "memory-wake.ts"
+  ++ lib.optional aiCfg.sandbox.enable "temenos.ts";
 
   themeDir = "${themeCfg.source}/omp";
   themeFiles = lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".json" name) (
@@ -83,11 +84,18 @@ in
       defaultText = lib.literalExpression "inputs.llm-agents.packages.\${host.system}.omp";
       description = "omp package to install, or null to use an externally managed omp.";
     };
+
+    command = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      internal = true;
+      default = cfg.package;
+      description = "Package providing the `omp` command on PATH; modules that need omp itself use `package`.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
     hm.home = {
-      packages = lib.optional (cfg.package != null) cfg.package;
+      packages = lib.optional (cfg.command != null) cfg.command;
 
       file =
         lib.mapAttrs' (

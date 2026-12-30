@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  classifyCwd,
+  DEFAULT_CONFIG,
+  deniedOverlap,
+  formatNetPolicy,
+  hostOnlyOption,
+  isBlockedIp,
+  isHostAllowed,
+  isMemoryEscalation,
+  isNetEscalation,
+  isOmpSubcommand,
+  mergePolicy,
+  nixEgressPolicy,
+  parseCliArgs,
+  parseNetPolicy,
+  parseProjectConfig,
+  planMounts,
+  sessionBucket,
+} from "./policy.mjs";
+
+test("IP filter blocks loopback, RFC1918, Tailscale CGNAT, metadata, and IPv4-mapped IPv6", () => {
+  for (const ip of [
+    "127.0.0.1",
+    "10.0.0.5",
+    "100.64.0.1",
+    "100.127.255.254",
+    "169.254.169.254",
+    "172.16.0.1",
+    "172.31.255.255",
+    "192.168.1.10",
+    "0.0.0.0",
+    "::1",
+    "fe80::1",
+    "fc00::1",
+    "fd7a:115c:a1e0::1",
+    "::ffff:127.0.0.1",
+    "::ffff:100.64.1.2",
+    "not-an-ip",
+  ]) {
+    assert.equal(isBlockedIp(ip), true, `expected ${ip} to be blocked`);
+  }
+
+  for (const ip of ["1.1.1.1", "8.8.8.8", "100.63.255.254", "100.128.0.1", "2606:4700:4700::1111"]) {
+    assert.equal(isBlockedIp(ip), false, `expected ${ip} to be allowed`);
+  }
+});
+
+test("net policy parsing, matching, and escalation ordering", () => {
+  const open = parseNetPolicy("open");
+  const llm = parseNetPolicy("llm-only");
+  const off = parseNetPolicy("off");
+  const allow = parseNetPolicy("allow:api.github.com,*.nixos.org");
+
+  assert.equal(formatNetPolicy(allow), "allow:api.github.com,*.nixos.org");
+  assert.equal(isHostAllowed(open, "example.com"), true);
+  assert.equal(isHostAllowed(llm, "example.com"), false);
+  assert.equal(isHostAllowed(off, "example.com"), false);
+  assert.equal(isHostAllowed(allow, "api.github.com"), true);
+  assert.equal(isHostAllowed(allow, "cache.nixos.org"), true);
+  assert.equal(isHostAllowed(allow, "nixos.org"), false);
+  assert.equal(isHostAllowed(allow, "evil-nixos.org"), false);
+
+  assert.equal(isNetEscalation(open, llm), false);
+  assert.equal(isNetEscalation(llm, off), false);
+  assert.equal(isNetEscalation(llm, open), true);
+  assert.equal(isNetEscalation(off, llm), true);
+  assert.equal(
+    isNetEscalation(parseNetPolicy("allow:a.com"), parseNetPolicy("allow:a.com,b.com")),
+    true,
+  );
+  assert.equal(
+    isNetEscalation(parseNetPolicy("allow:a.com,b.com"), parseNetPolicy("allow:a.com")),
+    false,
+  );
+
+  assert.equal(isMemoryEscalation("rw", "off"), false);
+  assert.equal(isMemoryEscalation("ro", "off"), false);
+  assert.equal(isMemoryEscalation("off", "ro"), true);
+  assert.equal(isMemoryEscalation("ro", "rw"), true);
+});
+
+test("project config + CLI override precedence", () => {
+  const project = parseProjectConfig(`
+    # Per-repo sandbox overrides
+    scope = "cwd"
+    memory = false
+    net = "llm-only"
+    add = ["~/src/glossa:ro"]
+  `);
+  assert.equal(project.scope, "cwd");
+  assert.equal(project.memory, "off");
+  assert.equal(project.net.kind, "llm-only");
+  assert.deepEqual(project.add, [{ path: "~/src/glossa", mode: "ro" }]);
+
+  const parsed = parseCliArgs([
+    "--memory=ro",
+    "--add",
+    "~/Downloads/spec.pdf",
+    "--",
+    "--model",
+    "opus",
+  ]);
+  assert.equal(parsed.command, "run");
+  assert.deepEqual(parsed.opts.ompArgs, ["--model", "opus"]);
+
+  const merged = mergePolicy(DEFAULT_CONFIG, project, parsed.opts);
+  assert.equal(merged.scope, "cwd");
+  assert.equal(merged.memory, "ro");
+  assert.equal(merged.net.kind, "llm-only");
+  assert.equal(merged.add.length, 2);
+});
+
+test("subcommand dispatch and omp's own session directory names", () => {
+  assert.deepEqual(parseCliArgs(["net", "llm-only"]), {
+    command: "net",
+    args: ["llm-only"],
+  });
+  assert.equal(sessionBucket("/Users/me/src/nix-config", "/Users/me"), "-src-nix-config");
+});
+
+test("a launch directory never exposes home or credentials", () => {
+  const where = {
+    home: "/Users/me",
+    roots: ["/Users/me/src", "/Users/me/checkouts"],
+    denied: ["/Users/me/.ssh/id_*", "/Users/me/.config/gh"],
+  };
+  const kind = (cwd) => classifyCwd(cwd, where).kind;
+  assert.equal(kind("/Users/me/src/pinax"), "shared");
+  assert.equal(kind("/Users/me/src"), "shared");
+  assert.equal(kind("/Users/me/src-old"), "isolated");
+  assert.equal(kind("/Users/me/Downloads"), "isolated");
+  assert.equal(kind("/Users/me"), "scratch");
+  assert.equal(kind("/Users"), "refused");
+  assert.equal(kind("/"), "refused");
+  assert.equal(kind("/Users/me/.config"), "refused");
+  assert.equal(kind("/Users/me/.config/gh/hosts"), "refused");
+  assert.equal(deniedOverlap("/Users/me/.ssh/config", where.denied), "/Users/me/.ssh");
+});
+
+test("mount plan: one writable repo, guarded git config, wiki only with memory", () => {
+  const plan = (over) =>
+    planMounts({
+      shares: [
+        { host: "/h/src", guest: "/host/src" },
+        { host: "/h/wiki", guest: "/host/wiki" },
+      ],
+      src: "/h/src",
+      wiki: "/h/wiki",
+      repo: "/h/src/app",
+      scope: "src",
+      memory: "rw",
+      gitGuards: [{ path: "/h/src/app/.git/config", mode: "ro" }],
+      ...over,
+    }).map((m) => `${m.mode} ${m.src} ${m.dest}`);
+
+  assert.deepEqual(plan({}), [
+    "ro /host/src /h/src",
+    "rw /host/src/app /h/src/app",
+    "ro /host/src/app/.git/config /h/src/app/.git/config",
+    "rw /host/wiki /h/wiki",
+  ]);
+  assert.deepEqual(plan({ scope: "cwd", memory: "off", gitGuards: [] }), ["rw /host/src/app /h/src/app"]);
+  assert.deepEqual(plan({ repo: null, memory: "ro", gitGuards: [] }), [
+    "ro /host/src /h/src",
+    "ro /host/wiki /h/wiki",
+  ]);
+  assert.throws(() => plan({ adds: [{ path: "/h/Downloads", mode: "ro" }] }), /not shared/);
+});
+
+test("the shared Nix daemon is never a way around a restricted session", () => {
+  const [open, llm, off] = ["open", "llm-only", "off"].map(parseNetPolicy);
+  assert.equal(nixEgressPolicy([open, open]).kind, "open");
+  assert.equal(nixEgressPolicy([off]).kind, "off");
+  assert.equal(nixEgressPolicy([]).kind, "off");
+  for (const mix of [[open, llm], [open, off], [llm]]) {
+    assert.equal(isHostAllowed(nixEgressPolicy(mix), "api.github.com"), false);
+    assert.equal(isHostAllowed(nixEgressPolicy(mix), "cache.nixos.org"), true);
+  }
+});
+
+test("a typed omp command keeps omp's own arguments and yields only the sandbox flags", () => {
+  const omp = (...argv) => parseCliArgs(["omp", ...argv]);
+  assert.equal(omp("status").command, "run");
+  assert.deepEqual(omp("status").opts.ompArgs, ["status"]);
+  assert.deepEqual(omp("--offline", "--help", "-p", "hi").opts.ompArgs, ["--offline", "--help", "-p", "hi"]);
+  assert.deepEqual(omp("-p", "--", "--net=off").opts.ompArgs, ["-p", "--", "--net=off"]);
+
+  const { opts } = omp("--net=off", "--cwd", "/w", "--add-dir=../lib", "--model", "opus");
+  assert.equal(opts.net.kind, "off");
+  assert.equal(opts.cwd, "/w");
+  assert.deepEqual(opts.add, [{ path: "../lib", mode: "rw" }]);
+  assert.deepEqual(opts.ompArgs, ["--add-dir", "../lib", "--model", "opus"]);
+
+  assert.equal(hostOnlyOption(["--from-agy"]), "--from-agy");
+  assert.equal(hostOnlyOption(["--profile=work"]), "--profile");
+  assert.equal(hostOnlyOption(["-p", "--", "--profile"]), undefined);
+  assert.equal(isOmpSubcommand(["commit", "--push"]), true);
+  assert.equal(isOmpSubcommand(["fix the commit"]), false);
+});

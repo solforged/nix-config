@@ -68,8 +68,15 @@ export default function (pi: ExtensionAPI) {
   // Meta's launcher registers the same provider itself.
   if (process.env.MUSE_INFERENCE_OMP_MODEL) return;
 
+  // Inside a temenos microVM, host temenos-daemon owns the native Metal/CUDA
+  // Muse server and exposes its allowlisted OpenAI endpoints over vsock.
+  const bridgedBaseUrl = process.env.TEMENOS_SESSION_ID
+    ? `${(process.env.OMP_AUTH_BROKER_URL || "http://127.0.0.1:4000").replace(/\/+$/, "")}/temenos-local/${provider}/v1`
+    : undefined;
+
   let server: MuseServer | undefined;
   function stopServer() {
+    if (bridgedBaseUrl) return;
     const child = server?.child;
     server = undefined;
     if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
@@ -81,6 +88,7 @@ export default function (pi: ExtensionAPI) {
     }
   }
   const ensureServer = async () => {
+    if (bridgedBaseUrl) return bridgedBaseUrl;
     if (server?.child.exitCode === null && server.child.signalCode === null) return server.ready;
     const started = startServer();
     server = started;

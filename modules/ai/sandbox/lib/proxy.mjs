@@ -1,0 +1,573 @@
+#!/usr/bin/env node
+// Host-side temenos daemon:
+//   1. v.sock_3128 : Session-framed HTTP/HTTPS CONNECT egress proxy (live policy,
+//                    DNS-rebinding protection, blocks LAN/Tailscale/metadata IPs)
+//   2. v.sock_4000 : omp auth-gateway bridge. The host adds the gateway token, and
+//                    the gateway makes the provider call, so no credential enters the VM.
+//                    /temenos-local/ reaches on-device models instead, even with net=off
+//   3. v.sock_4001 : Guest control/status socket (read status + non-escalating net downgrades)
+//   4. ctl.sock    : Host-only 0600 control socket (attach, live net flips, list)
+//
+// A session lives exactly as long as the ctl connection its `temenos` wrapper holds.
+// The wrapper hears about every live policy change on that connection, and attaches
+// again if this daemon restarts, so neither side can act on a stale policy.
+
+import dns from "node:dns/promises";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import net from "node:net";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createLocalLlmManager, parseLocalLlmRoute } from "./local-llm.mjs";
+import {
+  formatNetPolicy,
+  isBlockedIp,
+  isHostAllowed,
+  isNetEscalation,
+  nixEgressPolicy,
+  parseNetPolicy,
+} from "./policy.mjs";
+
+const REQUEST_LINE = /^([A-Z]+)\s+(\S+)\s+(HTTP\/\d\.\d)$/;
+
+function readSessionFrame(socket, onFramed) {
+  let buf = Buffer.alloc(0);
+  const onData = (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    const nl = buf.indexOf(0x0a);
+    if (nl === -1) {
+      if (buf.length > 512) {
+        socket.destroy();
+      }
+      return;
+    }
+    socket.off("data", onData);
+    const header = buf.subarray(0, nl).toString("utf8").trim();
+    const rest = buf.subarray(nl + 1);
+    const parts = header.split(" ");
+    if (parts.length !== 3 || parts[0] !== "SESSION") {
+      socket.destroy();
+      return;
+    }
+    onFramed({ id: parts[1], token: parts[2] }, rest);
+  };
+  socket.on("data", onData);
+}
+
+function readHttpHeaderBlock(socket, initialBuf, onHead) {
+  let buf = initialBuf;
+  const check = () => {
+    const idx = buf.indexOf("\r\n\r\n");
+    if (idx !== -1) {
+      socket.off("data", onData);
+      // Hold the body until the handler pipes it on; an unread flowing socket drops data.
+      socket.pause();
+      onHead(buf.subarray(0, idx).toString("latin1"), buf.subarray(idx + 4));
+      return true;
+    }
+    if (buf.length > 32 * 1024) {
+      socket.end("HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n");
+      return true;
+    }
+    return false;
+  };
+  const onData = (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    check();
+  };
+  if (!check()) {
+    socket.on("data", onData);
+  }
+}
+
+function parseAuthority(authority, defaultPort) {
+  if (authority.startsWith("[")) {
+    const end = authority.indexOf("]");
+    if (end === -1) return null;
+    const host = authority.slice(1, end);
+    const portStr = authority.slice(end + 1);
+    const port = portStr.startsWith(":") ? Number(portStr.slice(1)) : defaultPort;
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+    return { host, port };
+  }
+  const idx = authority.lastIndexOf(":");
+  if (idx === -1) return { host: authority, port: defaultPort };
+  const host = authority.slice(0, idx);
+  const port = Number(authority.slice(idx + 1));
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return { host, port };
+}
+
+function writeHttpError(socket, code, reason, detail = "") {
+  const body = `${detail || reason}\n`;
+  socket.resume();
+  socket.end(
+    `HTTP/1.1 ${code} ${reason}\r\n` +
+      `Content-Type: text/plain\r\n` +
+      `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+      `X-Temenos-Reason: ${reason.toLowerCase().replace(/\s+/g, "-")}\r\n` +
+      `Connection: close\r\n\r\n${body}`,
+  );
+}
+
+// Rebuilds a request head without `dropped` headers. Each proxied connection carries
+// one request, except an upgraded one (the gateway's WebSocket tunnel).
+function rewriteHead(requestLine, headerLines, dropped, added = []) {
+  const upgrade = headerLines.some((l) => /^upgrade\s*:/i.test(l));
+  const kept = headerLines.filter((l) => {
+    const name = l.slice(0, l.indexOf(":")).trim().toLowerCase();
+    return !dropped.includes(name) && (upgrade || name !== "connection");
+  });
+  const lines = [requestLine, ...kept, ...added];
+  if (!upgrade) lines.push("Connection: close");
+  return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
+}
+
+function splice(client, target, { preface, reply, failure }) {
+  let connected = false;
+  const upstream = net.connect(target);
+  upstream.on("error", () => {
+    if (connected) client.destroy();
+    else writeHttpError(client, 502, failure);
+  });
+  upstream.on("connect", () => {
+    connected = true;
+    if (reply) client.write(reply);
+    if (preface.length > 0) upstream.write(preface);
+    client.pipe(upstream);
+    upstream.pipe(client);
+  });
+  client.on("close", () => upstream.destroy());
+}
+
+export async function createTemenosDaemon(options = {}) {
+  const runDir =
+    options.runDir ||
+    process.env.TEMENOS_RUN_DIR ||
+    join(homedir(), ".local", "state", "temenos", "r");
+  const gatewayPort = Number(options.gatewayPort || process.env.TEMENOS_GATEWAY_PORT || "8766");
+  const gatewayTokenPath =
+    options.gatewayTokenPath ||
+    process.env.TEMENOS_GATEWAY_TOKEN_PATH ||
+    join(homedir(), ".omp", "auth-gateway.token");
+  const resolveHost =
+    options.resolveHost ||
+    (async (host) => {
+      if (net.isIP(host)) return [{ address: host, family: net.isIP(host) }];
+      return dns.lookup(host, { all: true, verbatim: true });
+    });
+  const allowPrivateUpstream = Boolean(options.allowPrivateUpstream);
+
+  const localLlm = createLocalLlmManager({
+    museBin: options.museBin ?? process.env.TEMENOS_MUSE_BIN,
+    llamaBin: options.llamaBin ?? process.env.TEMENOS_LLAMA_BIN,
+    idleMs: options.localLlmIdleMs ?? Number(process.env.TEMENOS_LOCAL_LLM_IDLE_MS || "600000"),
+    staticTargets: options.localLlmTargets,
+  });
+
+  mkdirSync(runDir, { recursive: true, mode: 0o700 });
+
+  /** @type {Map<string, { id: string, token: string, memory: string, scope: string, isolated: boolean, net: any, cwd: string, portalDir: string, nixToken: string, startedAt: string, notify: (event: object) => void }>} */
+  const sessions = new Map();
+
+  function lookupSession(frame) {
+    if (frame.id === "nix-daemon") {
+      const live = [...sessions.values()];
+      if (!live.some((s) => s.nixToken && s.nixToken === frame.token)) return null;
+      return { id: "nix-daemon", net: nixEgressPolicy(live.map((s) => s.net)) };
+    }
+    const s = sessions.get(frame.id);
+    if (!s || s.token !== frame.token) return null;
+    return s;
+  }
+
+  function setNet(session, next) {
+    session.net = next;
+    session.notify({ event: "net", net: formatNetPolicy(next) });
+  }
+
+  async function resolveAndValidateHost(policy, host) {
+    if (!isHostAllowed(policy, host)) {
+      return { ok: false, code: 403, reason: "Blocked by temenos net policy" };
+    }
+    let addrs;
+    try {
+      addrs = await resolveHost(host);
+    } catch {
+      return { ok: false, code: 502, reason: "DNS lookup failed" };
+    }
+    if (!addrs || addrs.length === 0) {
+      return { ok: false, code: 502, reason: "No DNS records" };
+    }
+    if (!allowPrivateUpstream) {
+      for (const a of addrs) {
+        if (isBlockedIp(a.address)) {
+          return { ok: false, code: 403, reason: "Blocked private or tailnet address" };
+        }
+      }
+    }
+    return { ok: true, address: addrs[0].address, family: addrs[0].family };
+  }
+
+  function handleProxyConnection(client) {
+    client.on("error", () => {});
+    readSessionFrame(client, (frame, rest) => {
+      const session = lookupSession(frame);
+      if (!session) {
+        writeHttpError(client, 407, "Unknown temenos session");
+        return;
+      }
+
+      readHttpHeaderBlock(client, rest, async (head, bodyPrefix) => {
+        const lines = head.split("\r\n");
+        const reqLine = lines[0] || "";
+        const m = REQUEST_LINE.exec(reqLine);
+        if (!m) {
+          writeHttpError(client, 400, "Bad Request");
+          return;
+        }
+        const [, method, target, version] = m;
+
+        if (method === "CONNECT") {
+          const auth = parseAuthority(target, 443);
+          if (!auth) {
+            writeHttpError(client, 400, "Invalid CONNECT authority");
+            return;
+          }
+          const resolved = await resolveAndValidateHost(session.net, auth.host);
+          if (!resolved.ok) {
+            writeHttpError(client, resolved.code, resolved.reason);
+            return;
+          }
+          splice(
+            client,
+            { host: resolved.address, port: auth.port, family: resolved.family },
+            {
+              preface: bodyPrefix,
+              reply: `${version} 200 Connection Established\r\n\r\n`,
+              failure: "Upstream connect failed",
+            },
+          );
+          return;
+        }
+
+        // Plain HTTP proxy request (e.g. GET http://example.com/path HTTP/1.1).
+        let parsedUrl;
+        try {
+          parsedUrl = new URL(target);
+        } catch {
+          writeHttpError(client, 400, "Invalid proxy URL");
+          return;
+        }
+        const port = parsedUrl.port ? Number(parsedUrl.port) : 80;
+        const resolved = await resolveAndValidateHost(session.net, parsedUrl.hostname);
+        if (!resolved.ok) {
+          writeHttpError(client, resolved.code, resolved.reason);
+          return;
+        }
+
+        const forwarded = rewriteHead(
+          `${method} ${parsedUrl.pathname}${parsedUrl.search} ${version}`,
+          lines.slice(1),
+          ["proxy-connection", "proxy-authorization"],
+        );
+        splice(
+          client,
+          { host: resolved.address, port, family: resolved.family },
+          { preface: Buffer.concat([forwarded, bodyPrefix]), failure: "Upstream connect failed" },
+        );
+      });
+    });
+  }
+
+  function readGatewayToken() {
+    if (options.gatewayToken !== undefined) return options.gatewayToken;
+    return existsSync(gatewayTokenPath) ? readFileSync(gatewayTokenPath, "utf8").trim() : "";
+  }
+
+  async function bridgeLocalLlm(client, session, { method, version, headerLines, bodyPrefix, route }) {
+    if (!route.ok) {
+      writeHttpError(client, route.code, route.reason);
+      return;
+    }
+    let acquired;
+    try {
+      acquired = await localLlm.acquire(route.provider);
+    } catch (err) {
+      writeHttpError(client, err.httpCode || 502, "Local LLM unavailable", err.message);
+      return;
+    }
+    if (client.destroyed) {
+      acquired.release();
+      return;
+    }
+    client.on("close", acquired.release);
+
+    // Scope the KV-cache session to this one, so no session can probe another's cache.
+    const requested = headerLines.find((l) => /^session_id\s*:/i.test(l)) ?? "";
+    const suffix = requested.slice(requested.indexOf(":") + 1).replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64);
+    const { host, port } = acquired.target;
+    const forwarded = rewriteHead(
+      `${method} ${route.targetPath} ${version}`,
+      headerLines,
+      ["authorization", "host", "session_id"],
+      [`Host: ${host}:${port}`, `session_id: temenos-${session.id}${suffix && `-${suffix}`}`],
+    );
+    splice(
+      client,
+      { host, port },
+      { preface: Buffer.concat([forwarded, bodyPrefix]), failure: "Local LLM unreachable" },
+    );
+  }
+
+  function handleGatewayConnection(client) {
+    client.on("error", () => {});
+    readSessionFrame(client, (frame, rest) => {
+      const session = lookupSession(frame);
+      if (!session || session.id === "nix-daemon") {
+        writeHttpError(client, 403, "Unknown temenos session");
+        return;
+      }
+
+      readHttpHeaderBlock(client, rest, async (head, bodyPrefix) => {
+        const [reqLine, ...headerLines] = head.split("\r\n");
+        const m = REQUEST_LINE.exec(reqLine);
+        if (!m) {
+          writeHttpError(client, 400, "Bad Request");
+          return;
+        }
+        const [, method, path, version] = m;
+        // On-device models answer even with net=off: nothing leaves this machine.
+        const route = parseLocalLlmRoute(path);
+        if (route) {
+          await bridgeLocalLlm(client, session, { method, version, headerLines, bodyPrefix, route });
+          return;
+        }
+        if (session.net.kind === "off") {
+          writeHttpError(client, 403, "Session is airgapped (net=off)");
+          return;
+        }
+        const token = readGatewayToken();
+        if (!token) {
+          writeHttpError(client, 502, "Host omp auth-gateway has no token yet");
+          return;
+        }
+        const forwarded = rewriteHead(reqLine, headerLines, ["authorization", "x-api-key", "host"], [
+          `Host: 127.0.0.1:${gatewayPort}`,
+          `Authorization: Bearer ${token}`,
+        ]);
+        splice(
+          client,
+          { host: "127.0.0.1", port: gatewayPort },
+          {
+            preface: Buffer.concat([forwarded, bodyPrefix]),
+            failure: "Host omp auth-gateway unreachable",
+          },
+        );
+      });
+    });
+  }
+
+  function handleGuestCtrlConnection(client) {
+    client.on("error", () => {});
+    readSessionFrame(client, (frame, rest) => {
+      const session = lookupSession(frame);
+      if (!session || session.id === "nix-daemon") {
+        client.end(`${JSON.stringify({ ok: false, error: "unauthorized" })}\n`);
+        return;
+      }
+      let buf = rest.toString("utf8");
+      const processLine = (line) => {
+        try {
+          const req = JSON.parse(line);
+          if (req.op === "status") {
+            client.write(
+              `${JSON.stringify({
+                ok: true,
+                id: session.id,
+                memory: session.memory,
+                net: formatNetPolicy(session.net),
+                scope: session.scope,
+                isolated: session.isolated,
+              })}\n`,
+            );
+            return;
+          }
+          if (req.op === "set-net") {
+            const next = parseNetPolicy(String(req.net || ""));
+            if (isNetEscalation(session.net, next)) {
+              client.write(
+                `${JSON.stringify({
+                  ok: false,
+                  requiresHostConfirm: true,
+                  error: "network escalation requires host confirmation",
+                })}\n`,
+              );
+              return;
+            }
+            setNet(session, next);
+            client.write(
+              `${JSON.stringify({ ok: true, net: formatNetPolicy(session.net) })}\n`,
+            );
+            return;
+          }
+          client.write(`${JSON.stringify({ ok: false, error: "unsupported op" })}\n`);
+        } catch (err) {
+          client.write(`${JSON.stringify({ ok: false, error: err.message })}\n`);
+        }
+      };
+
+      const drain = () => {
+        let idx;
+        while ((idx = buf.indexOf("\n")) !== -1) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (line) processLine(line);
+        }
+      };
+      drain();
+      client.setEncoding("utf8");
+      client.on("data", (chunk) => {
+        buf += chunk;
+        drain();
+      });
+    });
+  }
+
+  // `lease` ties sessions to the ctl connection that attached them.
+  function handleHostCtl(req, lease) {
+    if (req.op === "ping") {
+      return { ok: true, pid: process.pid, sessions: sessions.size };
+    }
+    if (req.op === "attach") {
+      if (!req.id || !req.token) throw new Error("attach needs an id and a token");
+      const session = {
+        id: req.id,
+        token: req.token,
+        nixToken: req.nixToken || "",
+        memory: req.memory,
+        scope: req.scope,
+        isolated: Boolean(req.isolated),
+        cwd: req.cwd || "",
+        portalDir: req.portalDir || "",
+        net: parseNetPolicy(String(req.net)),
+        startedAt: sessions.get(req.id)?.startedAt || new Date().toISOString(),
+        notify: lease.notify,
+      };
+      sessions.set(session.id, session);
+      lease.sessions.set(session.id, session);
+      return { ok: true };
+    }
+    if (req.op === "set-net") {
+      const next = parseNetPolicy(String(req.net || ""));
+      if (req.id) {
+        const s = sessions.get(req.id);
+        if (!s) throw new Error(`session not found: ${req.id}`);
+        setNet(s, next);
+        return { ok: true, id: s.id, net: formatNetPolicy(next) };
+      }
+      // Update all active sessions when no session id is specified.
+      for (const s of sessions.values()) setNet(s, next);
+      return { ok: true, updated: sessions.size, net: formatNetPolicy(next) };
+    }
+    if (req.op === "list") {
+      return {
+        ok: true,
+        sessions: [...sessions.values()].map((s) => ({
+          id: s.id,
+          memory: s.memory,
+          net: formatNetPolicy(s.net),
+          scope: s.scope,
+          isolated: s.isolated,
+          cwd: s.cwd,
+          portalDir: s.portalDir,
+          startedAt: s.startedAt,
+        })),
+      };
+    }
+    throw new Error(`unknown host control op: ${req.op}`);
+  }
+
+  function listenUnix(sockPath, mode, handler) {
+    rmSync(sockPath, { force: true });
+    return new Promise((resolve, reject) => {
+      const server = net.createServer(handler);
+      server.on("error", reject);
+      server.on("connection", (conn) => {
+        connections.add(conn);
+        conn.on("close", () => connections.delete(conn));
+      });
+      server.listen(sockPath, () => {
+        chmodSync(sockPath, mode);
+        resolve(server);
+      });
+    });
+  }
+
+  const paths = {
+    proxy: join(runDir, "v.sock_3128"),
+    gateway: join(runDir, "v.sock_4000"),
+    guestCtrl: join(runDir, "v.sock_4001"),
+    hostCtl: join(runDir, "ctl.sock"),
+  };
+
+  const connections = new Set();
+  const servers = await Promise.all([
+    listenUnix(paths.proxy, 0o600, handleProxyConnection),
+    listenUnix(paths.gateway, 0o600, handleGatewayConnection),
+    listenUnix(paths.guestCtrl, 0o600, handleGuestCtrlConnection),
+    listenUnix(paths.hostCtl, 0o600, (conn) => {
+      let buf = "";
+      const reply = (message) => {
+        if (!conn.destroyed) conn.write(`${JSON.stringify(message)}\n`);
+      };
+      const lease = { sessions: new Map(), notify: reply };
+      conn.setEncoding("utf8");
+      conn.on("error", () => {});
+      conn.on("close", () => {
+        for (const [id, session] of lease.sessions) {
+          if (sessions.get(id) === session) sessions.delete(id);
+        }
+      });
+      conn.on("data", (chunk) => {
+        buf += chunk;
+        let idx;
+        while ((idx = buf.indexOf("\n")) !== -1) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line) continue;
+          try {
+            reply(handleHostCtl(JSON.parse(line), lease));
+          } catch (err) {
+            reply({ ok: false, error: err.message });
+          }
+        }
+      });
+    }),
+  ]);
+
+  async function close() {
+    localLlm.closeAll();
+    for (const conn of connections) conn.destroy();
+    await Promise.all(
+      servers.map(
+        (s) =>
+          new Promise((res) => {
+            s.close(() => res());
+          }),
+      ),
+    );
+    for (const p of Object.values(paths)) rmSync(p, { force: true });
+  }
+
+  return { paths, sessions, close };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const daemon = await createTemenosDaemon();
+  const stop = async () => {
+    await daemon.close();
+    process.exit(0);
+  };
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+}

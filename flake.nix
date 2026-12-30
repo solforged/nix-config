@@ -28,6 +28,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    microvm = {
+      url = "github:microvm-nix/microvm.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Orrery and Solforge themes and backgrounds; data only.
     solforge-theme = {
       url = "github:solforged/solforge-theme";
@@ -42,6 +47,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Private until its first release, so it is fetched with our SSH key.
+    periplus = {
+      url = "git+ssh://git@github.com/solforged/periplus";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -91,9 +101,18 @@
       # and opt in with `BasedOnStyles = LLMTics` in .vale.ini.
       packages = lib.mapAttrs (
         system: s:
+        let
+          isDarwin = system == "aarch64-darwin";
+          guestSystem = if isDarwin then "aarch64-linux" else system;
+          temenosGuest = import ./modules/ai/sandbox/guest.nix {
+            inherit inputs lib guestSystem;
+            hostIsDarwin = isDarwin;
+          };
+        in
         {
           inherit (s.prose) vale;
           vale-style-llmtics = s.prose.style;
+          temenos-guest = temenosGuest.bundle;
         }
         // lib.optionalAttrs (system == "x86_64-linux") {
           installer-iso = import ./lib/installer-iso.nix {

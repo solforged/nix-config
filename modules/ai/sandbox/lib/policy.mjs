@@ -1,0 +1,458 @@
+// Pure policy, CLI, IP-filtering, and config parser core for temenos.
+// Zero I/O: all filesystem, process, and network side effects stay at thin edges.
+
+import net from "node:net";
+import { dirname, join, relative } from "node:path";
+import ompCommands from "./omp-commands.json" with { type: "json" };
+
+export const DEFAULT_CONFIG = Object.freeze({
+  scope: "src",
+  memory: "rw",
+  net: Object.freeze({ kind: "open" }),
+  cow: false,
+  isolated: false,
+  darwin: false,
+  add: Object.freeze([]),
+});
+
+export function parseScope(raw) {
+  if (raw === "src" || raw === "cwd") return raw;
+  throw new Error(`invalid scope "${raw}" (expected "src" or "cwd")`);
+}
+
+export function parseMemoryMode(raw) {
+  if (raw === "rw" || raw === "ro" || raw === "off") return raw;
+  if (raw === "on") return "rw";
+  throw new Error(`invalid memory mode "${raw}" (expected "rw", "ro", or "off")`);
+}
+
+export function parseNetPolicy(raw) {
+  if (raw === "open") return { kind: "open" };
+  if (raw === "llm-only" || raw === "walled") return { kind: "llm-only" };
+  if (raw === "off" || raw === "none") return { kind: "off" };
+
+  const prefix = raw.startsWith("allow:")
+    ? "allow:"
+    : raw.startsWith("allowlist:")
+      ? "allowlist:"
+      : null;
+  if (prefix) {
+    const hosts = raw
+      .slice(prefix.length)
+      .split(",")
+      .map((h) => h.trim().toLowerCase().replace(/\.+$/, ""))
+      .filter(Boolean);
+    if (hosts.length === 0) {
+      throw new Error(`allowlist net policy requires at least one host: "${raw}"`);
+    }
+    for (const h of hosts) {
+      if (!/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(h)) {
+        throw new Error(`invalid allowlist host pattern "${h}"`);
+      }
+    }
+    return { kind: "allowlist", hosts };
+  }
+
+  throw new Error(
+    `invalid net policy "${raw}" (expected "open", "llm-only", "off", or "allow:<host,...>")`,
+  );
+}
+
+export function formatNetPolicy(policy) {
+  if (policy.kind === "allowlist") return `allow:${policy.hosts.join(",")}`;
+  return policy.kind;
+}
+
+const MEMORY_RANK = { off: 0, ro: 1, rw: 2 };
+const NET_RANK = { off: 0, "llm-only": 1, allowlist: 2, open: 3 };
+
+export function isMemoryEscalation(fromMode, toMode) {
+  return MEMORY_RANK[toMode] > MEMORY_RANK[fromMode];
+}
+
+export function isNetEscalation(fromPolicy, toPolicy) {
+  if (NET_RANK[toPolicy.kind] > NET_RANK[fromPolicy.kind]) return true;
+  if (NET_RANK[toPolicy.kind] < NET_RANK[fromPolicy.kind]) return false;
+  if (fromPolicy.kind === "allowlist" && toPolicy.kind === "allowlist") {
+    return toPolicy.hosts.some((h) => !hostMatchesAllowlist(h.replace(/^\*\./, "a."), fromPolicy.hosts));
+  }
+  return false;
+}
+
+export function hostMatchesAllowlist(host, patterns) {
+  const normalized = host.trim().toLowerCase().replace(/\.+$/, "");
+  if (!normalized) return false;
+  for (const pattern of patterns) {
+    if (pattern.startsWith("*.")) {
+      const suffix = pattern.slice(1); // ".example.com"
+      if (normalized.endsWith(suffix) && normalized.length > suffix.length) {
+        return true;
+      }
+    } else if (normalized === pattern) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isHostAllowed(policy, host) {
+  if (policy.kind === "open") return true;
+  if (policy.kind === "llm-only" || policy.kind === "off") return false;
+  if (policy.kind === "allowlist") return hostMatchesAllowlist(host, policy.hosts);
+  return false;
+}
+
+// Hosts the guest's Nix daemon may reach while any session is restricted.
+const NIX_CACHE_HOSTS = ["cache.nixos.org", "cache.numtide.com"];
+
+// One Nix daemon serves every session, so a build must not be a way around a
+// restricted session's policy: anything short of "all open" gets binary caches only.
+export function nixEgressPolicy(sessionPolicies) {
+  if (sessionPolicies.every((p) => p.kind === "off")) return { kind: "off" };
+  if (sessionPolicies.every((p) => p.kind === "open")) return { kind: "open" };
+  return { kind: "allowlist", hosts: NIX_CACHE_HOSTS };
+}
+
+export function isWithin(path, root) {
+  const rel = relative(root, path);
+  return rel === "" || (rel !== ".." && !rel.startsWith("../"));
+}
+
+// The first denied path that `path` would expose: one it sits inside, or one it contains.
+// Denied globs such as `~/.ssh/id_*` protect the whole directory.
+export function deniedOverlap(path, denied) {
+  return denied
+    .map((d) => (d.includes("*") ? dirname(d) : d))
+    .find((d) => isWithin(path, d) || isWithin(d, path));
+}
+
+// How a launch directory is shared:
+//   shared   - under a root the warm VM already mounts
+//   scratch  - the home directory itself: an empty home, never the real one
+//   isolated - anywhere else: a dedicated VM that mounts only that directory
+//   refused  - would expose credentials or the whole home directory
+export function classifyCwd(cwd, { home, roots, denied }) {
+  if (cwd === home) return { kind: "scratch" };
+  if (isWithin(home, cwd)) return { kind: "refused", exposes: home };
+  const exposes = deniedOverlap(cwd, denied);
+  if (exposes) return { kind: "refused", exposes };
+  return { kind: roots.some((root) => isWithin(cwd, root)) ? "shared" : "isolated" };
+}
+
+// omp's own bucket name for a project under home (`-src-foo`), so sandboxed and
+// host sessions of one project share their history.
+export function sessionBucket(cwd, home) {
+  return `-${relative(home, cwd).replaceAll("/", "-")}`;
+}
+
+// Ordered bind mounts for one session. Destinations equal host paths, so paths in
+// transcripts, links, and error messages mean the same thing on both sides.
+//   shares: [{ host, guest }] roots mounted in the VM
+//   repo:   writable project root, or null for a scratch session
+//   gitGuards: host paths inside writable repos that host git would execute from
+export function planMounts({ shares, src, wiki, repo, scope, memory, adds = [], gitGuards = [] }) {
+  const toGuest = (path) => {
+    const share = shares.find((s) => isWithin(path, s.host));
+    return share ? join(share.guest, relative(share.host, path)) : null;
+  };
+  const mounts = [];
+  const mount = (path, mode) => {
+    const guest = toGuest(path);
+    if (guest === null) throw new Error(`not shared with the VM: ${path}`);
+    mounts.push({ src: guest, dest: path, mode });
+  };
+
+  if (scope === "src" && toGuest(src)) mount(src, "ro");
+  if (repo) mount(repo, "rw");
+  for (const add of adds) mount(add.path, add.mode);
+  for (const guard of gitGuards) mount(guard.path, guard.mode);
+  if (memory !== "off" && toGuest(wiki)) mount(wiki, memory);
+  return mounts;
+}
+
+function parseIpv4Octets(ip) {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return nums;
+}
+
+function isBlockedIpv4(octets) {
+  const [a, b] = octets;
+  if (a === 0) return true; // 0.0.0.0/8 unspecified
+  if (a === 10) return true; // 10.0.0.0/8 RFC1918
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 Tailscale / CGNAT
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC1918
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC1918
+  if (a >= 224) return true; // multicast + reserved
+  return false;
+}
+
+function expandIpv6(ip) {
+  // Handle IPv4-embedded suffix (e.g. ::ffff:127.0.0.1).
+  const lower = ip.toLowerCase().split("%")[0];
+  const lastColon = lower.lastIndexOf(":");
+  let normalized = lower;
+  if (lastColon !== -1 && lower.slice(lastColon + 1).includes(".")) {
+    const octets = parseIpv4Octets(lower.slice(lastColon + 1));
+    if (!octets) return null;
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    normalized = `${lower.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+
+  const sides = normalized.split("::");
+  if (sides.length > 2) return null;
+  const left = sides[0] ? sides[0].split(":") : [];
+  const right = sides.length === 2 && sides[1] ? sides[1].split(":") : [];
+  const missing = 8 - (left.length + right.length);
+  if (sides.length === 1 && missing !== 0) return null;
+  if (missing < 0) return null;
+
+  const groups = [...left, ...Array(missing).fill("0"), ...right];
+  if (groups.length !== 8) return null;
+  const words = groups.map((g) => Number.parseInt(g, 16));
+  if (words.some((w) => Number.isNaN(w) || w < 0 || w > 0xffff)) return null;
+  return words;
+}
+
+export function isBlockedIp(rawIp) {
+  const ip = rawIp.trim().replace(/^\[|\]$/g, "");
+  const kind = net.isIP(ip);
+  if (kind === 4) {
+    const octets = parseIpv4Octets(ip);
+    return !octets || isBlockedIpv4(octets);
+  }
+  if (kind === 6) {
+    const words = expandIpv6(ip);
+    if (!words) return true;
+    const allZero = words.every((w) => w === 0);
+    if (allZero) return true; // ::
+    const isLoopback = words.slice(0, 7).every((w) => w === 0) && words[7] === 1;
+    if (isLoopback) return true; // ::1
+    // IPv4-mapped ::ffff:0:0/96
+    const isV4Mapped =
+      words.slice(0, 5).every((w) => w === 0) && words[5] === 0xffff;
+    if (isV4Mapped) {
+      const octets = [
+        (words[6] >> 8) & 0xff,
+        words[6] & 0xff,
+        (words[7] >> 8) & 0xff,
+        words[7] & 0xff,
+      ];
+      return isBlockedIpv4(octets);
+    }
+    if ((words[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((words[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((words[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    return false;
+  }
+  // Fail closed on unparsable addresses.
+  return true;
+}
+
+export function parseAddSpec(raw) {
+  const idx = raw.lastIndexOf(":");
+  if (idx > 0 && (raw.slice(idx + 1) === "ro" || raw.slice(idx + 1) === "rw")) {
+    return { path: raw.slice(0, idx), mode: raw.slice(idx + 1) };
+  }
+  return { path: raw, mode: "ro" };
+}
+
+function stripTomlComment(line) {
+  let inQuote = false;
+  let escaped = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && inQuote) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inQuote = !inQuote;
+      continue;
+    }
+    if (ch === "#" && !inQuote) return line.slice(0, i);
+  }
+  return line;
+}
+
+function parseTomlValue(raw) {
+  const trimmed = raw.trim();
+  if (trimmed === "true") return true;
+  if (trimmed === "false") return false;
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return JSON.parse(trimmed);
+  }
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    const inner = trimmed.slice(1, -1).trim();
+    if (!inner) return [];
+    return inner.split(",").map((item) => parseTomlValue(item));
+  }
+  throw new Error(`unsupported TOML value: ${trimmed}`);
+}
+
+// Parses a focused flat TOML config (.temenos.toml) into validated overrides.
+export function parseProjectConfig(text) {
+  const out = {};
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = stripTomlComment(rawLine).trim();
+    if (!line) continue;
+    const eq = line.indexOf("=");
+    if (eq === -1) throw new Error(`malformed config line: ${line}`);
+    const key = line.slice(0, eq).trim();
+    const value = parseTomlValue(line.slice(eq + 1));
+
+    switch (key) {
+      case "scope":
+        out.scope = parseScope(String(value));
+        break;
+      case "memory":
+        out.memory =
+          typeof value === "boolean"
+            ? value
+              ? "rw"
+              : "off"
+            : parseMemoryMode(String(value));
+        break;
+      case "net":
+        out.net = parseNetPolicy(String(value));
+        break;
+      case "cow":
+      case "isolated":
+      case "darwin":
+        if (typeof value !== "boolean") {
+          throw new Error(`${key} must be a boolean`);
+        }
+        out[key] = value;
+        break;
+      case "add":
+        if (!Array.isArray(value)) throw new Error("add must be a string array");
+        out.add = value.map((v) => parseAddSpec(String(v)));
+        break;
+      default:
+        throw new Error(`unknown config key "${key}"`);
+    }
+  }
+  return out;
+}
+
+// omp options that work on files only the host has.
+const HOST_ONLY_OPTIONS = ["--alias", "--export", "--from-agy", "--from-claude", "--from-codex", "--profile"];
+
+export function hostOnlyOption(ompArgs) {
+  const end = ompArgs.indexOf("--");
+  return (end === -1 ? ompArgs : ompArgs.slice(0, end))
+    .map((arg) => arg.split("=")[0])
+    .find((name) => HOST_ONLY_OPTIONS.includes(name));
+}
+
+// omp accepts a config overlay when it starts a session, not before a subcommand.
+export function isOmpSubcommand(ompArgs) {
+  return ompCommands.sandbox.includes(ompArgs[0]);
+}
+
+const SUBCOMMANDS = new Set([
+  "in",
+  "net",
+  "shell",
+  "up",
+  "stop",
+  "status",
+  "prepare",
+  "doctor",
+]);
+
+export function parseCliArgs(argv) {
+  if (argv.length > 0 && SUBCOMMANDS.has(argv[0])) {
+    return { command: argv[0], args: argv.slice(1) };
+  }
+  // `temenos omp ...` is what a typed `omp ...` runs: its arguments are omp's own,
+  // apart from the sandbox flags.
+  return argv[0] === "omp" ? parseLaunch(argv.slice(1), true) : parseLaunch(argv, false);
+}
+
+function parseLaunch(argv, asOmp) {
+  const opts = {
+    cwd: undefined,
+    scope: undefined,
+    memory: undefined,
+    net: undefined,
+    cow: undefined,
+    isolated: undefined,
+    darwin: undefined,
+    add: [],
+    ompArgs: [],
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--") {
+      opts.ompArgs.push(...argv.slice(asOmp ? i : i + 1));
+      break;
+    }
+    if (!asOmp && (arg === "-h" || arg === "--help")) {
+      return { command: "help", args: [] };
+    }
+    if (arg === "--no-memory") {
+      opts.memory = "off";
+    } else if (arg === "--memory") {
+      opts.memory = "rw";
+    } else if (arg.startsWith("--memory=")) {
+      opts.memory = parseMemoryMode(arg.slice("--memory=".length));
+    } else if (arg === "--scope") {
+      opts.scope = parseScope(argv[++i] ?? "");
+    } else if (arg.startsWith("--scope=")) {
+      opts.scope = parseScope(arg.slice("--scope=".length));
+    } else if (arg === "--net") {
+      opts.net = parseNetPolicy(argv[++i] ?? "");
+    } else if (arg.startsWith("--net=")) {
+      opts.net = parseNetPolicy(arg.slice("--net=".length));
+    } else if (arg === "--walled") {
+      opts.net = { kind: "llm-only" };
+    } else if (arg === "--cow") {
+      opts.cow = true;
+    } else if (arg === "--isolated") {
+      opts.isolated = true;
+    } else if (arg === "--darwin") {
+      opts.darwin = true;
+    } else if (arg === "--add") {
+      const val = argv[++i];
+      if (!val) throw new Error("--add requires a path");
+      opts.add.push(parseAddSpec(val));
+    } else if (arg.startsWith("--add=")) {
+      opts.add.push(parseAddSpec(arg.slice("--add=".length)));
+    } else if (arg === "--cwd" || arg.startsWith("--cwd=")) {
+      opts.cwd = arg === "--cwd" ? argv[++i] : arg.slice("--cwd=".length);
+    } else if (arg === "--add-dir" || arg.startsWith("--add-dir=")) {
+      // An omp workspace directory has to be shared with the session as well.
+      const path = arg === "--add-dir" ? argv[++i] : arg.slice("--add-dir=".length);
+      if (!path) throw new Error("--add-dir requires a path");
+      opts.add.push({ path, mode: "rw" });
+      opts.ompArgs.push("--add-dir", path);
+    } else {
+      opts.ompArgs.push(arg);
+    }
+  }
+
+  return { command: "run", opts };
+}
+
+export function mergePolicy(base, projectOverrides, cliOverrides) {
+  return {
+    scope: cliOverrides.scope ?? projectOverrides.scope ?? base.scope,
+    memory: cliOverrides.memory ?? projectOverrides.memory ?? base.memory,
+    net: cliOverrides.net ?? projectOverrides.net ?? base.net,
+    cow: cliOverrides.cow ?? projectOverrides.cow ?? base.cow,
+    isolated: cliOverrides.isolated ?? projectOverrides.isolated ?? base.isolated,
+    darwin: cliOverrides.darwin ?? projectOverrides.darwin ?? base.darwin,
+    add: [...(base.add || []), ...(projectOverrides.add || []), ...(cliOverrides.add || [])],
+  };
+}

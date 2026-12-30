@@ -1,6 +1,8 @@
 {
+  config,
   host,
   inputs,
+  lib,
   pkgs,
   ...
 }:
@@ -9,6 +11,10 @@
   determinateNix = {
     enable = true;
     customSettings.use-xdg-base-directories = true;
+    # Use the unauthenticated Nixpkgs Linux builder VM (fetched prebuilt from
+    # cache.nixos.org) so Darwin hosts can build the aarch64-linux temenos
+    # guest image without requiring a FlakeHub login.
+    nixosVmBasedLinuxBuilder.enable = lib.mkIf config.my.ai.sandbox.enable (lib.mkDefault true);
   };
 
   system = {

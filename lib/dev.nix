@@ -25,6 +25,12 @@ let
       eval-installer-iso = pkgs.writeText "eval-installer-iso" (
         builtins.unsafeDiscardStringContext self.packages.x86_64-linux.installer-iso.drvPath
       );
+      eval-temenos-guest-darwin = pkgs.writeText "eval-temenos-guest-darwin" (
+        builtins.unsafeDiscardStringContext self.packages.aarch64-darwin.temenos-guest.drvPath
+      );
+      eval-temenos-guest-linux = pkgs.writeText "eval-temenos-guest-linux" (
+        builtins.unsafeDiscardStringContext self.packages.x86_64-linux.temenos-guest.drvPath
+      );
     };
 
   # Evaluate every project template devShell offline against our pinned nixpkgs.

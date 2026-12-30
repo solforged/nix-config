@@ -29,6 +29,12 @@ in
       default = false;
       description = "Install personal desktop applications (Obsidian and Signal).";
     };
+
+    braveFlags = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Command-line flags for Brave on NixOS. On macOS, Homebrew's Brave starts without any.";
+    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -51,7 +57,7 @@ in
       })
       (lib.optionalAttrs host.isNixos {
         hm.home.packages = [
-          pkgs.brave
+          (pkgs.brave.override { commandLineArgs = lib.concatStringsSep " " cfg.braveFlags; })
         ]
         ++ lib.optionals cfg.personal [
           pkgs.obsidian

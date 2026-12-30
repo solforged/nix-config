@@ -26,6 +26,7 @@ in
     ./memory
     ./omp
     ./ovnfs
+    ./sandbox
     ./vale
   ];
 
@@ -90,6 +91,7 @@ in
         memory.enable = lib.mkDefault true;
         omp.enable = lib.mkDefault true;
         ovnfs.enable = lib.mkDefault true;
+        sandbox.enable = lib.mkDefault true;
         vale.enable = lib.mkDefault true;
       };
 

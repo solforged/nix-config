@@ -12,6 +12,7 @@
       desktop = lib.mkDefault true;
       sshAgent = lib.mkDefault true;
     };
+    periplus.enable = lib.mkDefault true;
     tailscale.mode = lib.mkDefault (if host.isDarwin then "app" else "daemon");
     tern.enable = lib.mkDefault true;
     workstationApps.enable = lib.mkDefault true;

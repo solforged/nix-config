@@ -22,7 +22,7 @@ Each profile sets defaults with `lib.mkDefault` so any host can override individ
 | --- | --- |
 | `profiles/identity.nix` | Imported automatically by `lib/mkSystem.nix`; holds user metadata, Git signing keys, `neos` keys, `Fleet SSH`, and YubiKey registrations |
 | `profiles/base.nix` | Core shell and tooling (`cli`, `fnox`, `fonts`, `git`, `neovim`, `nh`, `ssh`, `sudo`, `tailnetSsh`, `zsh`) |
-| `profiles/workstation.nix` | Interactive desktop stack (`ghostty`, `tern`, `onePassword` desktop and SSH agent, `tailscale`, `workstationApps`, `yubikey`, plus `darwin.{desktop,dock,homebrew}` on macOS) |
+| `profiles/workstation.nix` | Interactive desktop stack (`ghostty`, `tern`, `onePassword` desktop and SSH agent, `periplus`, `tailscale`, `workstationApps`, `yubikey`, plus `darwin.{desktop,dock,homebrew}` on macOS) |
 | `profiles/headless.nix` | Always-on server defaults (`onePassword` CLI only, `tailscale.mode = "daemon"`, macOS headless power settings) |
 | `profiles/agents.nix` | Coding agent stack (`my.ai.enable`: `omp`, `agy`, `claude-code`, `ovnfs`, `memo`, shared `AGENTS.md`, skills, hooks, Vale post-edit lint, `fnox` MCP) |
 | `profiles/personal.nix` | Personal apps (`workstationApps.personal`) and signed-push enforcement (`git.requireSignedPush`) |
@@ -37,7 +37,7 @@ modules/
 ├── shell/        # cli (jj, lazygit, tealdeer, navi, hk, uv), git, ssh, zsh
 ├── editors/      # neovim (colocated LazyVim Lua tree)
 ├── ai/           # AGENTS.md, hooks, skills, vale, antigravity, claude-code, hermes, memory, omp, ovnfs
-├── apps/         # ghostty, tern, workstation, media, gaming
+├── apps/         # ghostty, periplus, tern, workstation, media, gaming
 ├── security/     # 1password, secrets (fnox + age-se), sudo, yubikey
 ├── services/     # tailscale, tailnet-ssh, auto-update
 └── system/
@@ -111,6 +111,27 @@ The first switch moves `~/.omp/agent/dictation.json` into the wiki if the destin
 Select **Muse Glimmer 1.5** in `/model`. Each session starts its own loopback server on demand and stops it on exit. Concurrent sessions can each use substantial memory. If startup fails, check `models status` and run `models pull glimmer` to prepare the runtime and weights.
 
 The main Glimmer conversation has no automatic cloud retry. Other models keep their normal retry policies. Configured helpers such as titles, summaries, and subagents can still send content to cloud providers. This is not an offline session.
+
+## Keyboard navigation in Brave
+
+`my.periplus` builds the periplus extension with the settings in this repository and loads it into Brave. The defaults are in `src/config.ts` of the [periplus](https://github.com/solforged/periplus) repository. `settings` changes single entries, and null removes one:
+
+```nix
+my.periplus.settings = {
+  scrollStep = 80;
+  sites = {
+    "https://bank.example/*" = "off";
+    "https://mail.example/*".pageKeys = "x";
+  };
+  keymap.q = "tabClose";
+};
+```
+
+A site is `"off"`, or has `pageKeys`: its own shortcuts then come first, and those keys always go to it. A misspelled setting or command fails the build.
+
+Every switch installs the extension in `~/.local/share/periplus`. Set up each machine once: open `brave://extensions` and turn on **Developer mode**. On macOS, also choose **Load unpacked**, press `Cmd+Shift+G`, and enter that path. On NixOS, Brave loads it by itself.
+
+After later switches, the running extension loads the new files the next time it opens a tab or the omnibar, for example. Keep **Developer mode** on: without it, Brave turns the extension off at that moment.
 
 ## Overlay packages and project templates
 
