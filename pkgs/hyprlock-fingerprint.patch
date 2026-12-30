@@ -1,0 +1,348 @@
+diff --git a/src/auth/Auth.cpp b/src/auth/Auth.cpp
+index f725965..fd9c1ef 100644
+--- a/src/auth/Auth.cpp
++++ b/src/auth/Auth.cpp
+@@ -67,6 +67,12 @@ void CAuth::terminate() {
+     }
+ }
+ 
++void CAuth::onActivity() {
++    for (const auto& i : m_vImpls) {
++        i->onActivity();
++    }
++}
++
+ static void unlockCallback(ASP<CTimer> self, void* data) {
+     g_pHyprlock->fadeOutAndUnlock();
+ }
+diff --git a/src/auth/Auth.hpp b/src/auth/Auth.hpp
+index 16c2be0..a83988a 100644
+--- a/src/auth/Auth.hpp
++++ b/src/auth/Auth.hpp
+@@ -22,6 +22,7 @@ class IAuthImplementation {
+     virtual std::optional<std::string> getLastFailText()                     = 0;
+     virtual std::optional<std::string> getLastPrompt()                       = 0;
+     virtual void                       terminate()                           = 0;
++    virtual void                       onActivity()                          {}
+ 
+     friend class CAuth;
+ };
+@@ -42,6 +43,7 @@ class CAuth {
+     size_t                     getFailedAttempts();
+ 
+     void                       terminate();
++    void                       onActivity();
+ 
+     void                       enqueueUnlock();
+     void                       enqueueFail(const std::string& failText, eAuthImplementations implType);
+diff --git a/src/auth/Fingerprint.cpp b/src/auth/Fingerprint.cpp
+index 9e26dad..6c77e75 100644
+--- a/src/auth/Fingerprint.cpp
++++ b/src/auth/Fingerprint.cpp
+@@ -99,7 +99,16 @@ void CFingerprint::init() {
+             return;
+         Log::logger->log(Log::INFO, "fprint: PrepareForSleep (start: {})", start);
+         m_sDBUSState.sleeping = start;
+-        if (!m_sDBUSState.sleeping && !m_sDBUSState.verifying)
++        if (m_sDBUSState.sleeping) {
++            // The sensor may lose power or fprintd may restart during sleep.
++            // Drop the verify session and the claim now so wake starts clean.
++            cancelTimers();
++            stopVerify();
++            releaseDevice();
++            return;
++        }
++        m_sDBUSState.reconnectAttempts = 0;
++        if (!m_sDBUSState.verifying)
+             startVerify();
+     });
+ }
+@@ -125,8 +134,80 @@ bool CFingerprint::checkWaiting() {
+ }
+ 
+ void CFingerprint::terminate() {
+-    if (!m_sDBUSState.abort)
+-        releaseDevice();
++    cancelTimers();
++    releaseDevice();
++    m_sDBUSState.device.reset();
++}
++
++void CFingerprint::onActivity() {
++    if (m_sDBUSState.sleeping || m_sDBUSState.verifying || m_sDBUSState.retries >= 3 || g_pHyprlock->isFadingOutOrTerminating())
++        return;
++
++    if (m_pReconnectTimer) {
++        m_pReconnectTimer->cancel();
++        m_pReconnectTimer.reset();
++    }
++    releaseDevice();
++    m_sDBUSState.reconnectAttempts = 0;
++    startVerify();
++}
++
++void CFingerprint::cancelTimers() {
++    if (m_pReconnectTimer) {
++        m_pReconnectTimer->cancel();
++        m_pReconnectTimer.reset();
++    }
++    if (m_pScanTimer) {
++        m_pScanTimer->cancel();
++        m_pScanTimer.reset();
++    }
++}
++
++void CFingerprint::scheduleReconnect() {
++    if (m_sDBUSState.sleeping || m_pReconnectTimer)
++        return;
++
++    if (m_sDBUSState.reconnectAttempts < 5)
++        m_sDBUSState.reconnectAttempts++;
++
++    const int delayMs  = 1000 << (m_sDBUSState.reconnectAttempts - 1);
++    const int delay    = delayMs > 30000 ? 30000 : delayMs;
++    Log::logger->log(Log::INFO, "fprint: retrying in {} ms", delay);
++    m_pReconnectTimer = g_pHyprlock->addTimer(std::chrono::milliseconds(delay), [](ASP<CTimer> self, void* data) {
++        auto* fp = ((CFingerprint*)data);
++        fp->m_pReconnectTimer.reset();
++        if (!g_pHyprlock->isFadingOutOrTerminating()) {
++            fp->releaseDevice();
++            fp->startVerify();
++        }
++    }, this);
++}
++
++void CFingerprint::armScanTimer() {
++    if (m_pScanTimer) {
++        m_pScanTimer->cancel();
++        m_pScanTimer.reset();
++    }
++    // Stop scanning well before libfprint's thermal guard (about 4 minutes of
++    // continuous verify) disables the reader. Input restarts scanning.
++    m_pScanTimer = g_pHyprlock->addTimer(std::chrono::seconds(120), [](ASP<CTimer> self, void* data) {
++        auto* fp = ((CFingerprint*)data);
++        fp->m_pScanTimer.reset();
++        fp->scanTimeout();
++    }, this);
++}
++
++void CFingerprint::scanTimeout() {
++    if (!m_sDBUSState.verifying || m_sDBUSState.sleeping)
++        return;
++
++    stopVerify();
++    releaseDevice();
++    m_sDBUSState.verifying         = false;
++    m_sDBUSState.reconnectAttempts = 0;
++    m_sPrompt                      = "Press a key or move the mouse for fingerprint";
++    g_pHyprlock->enqueueForceUpdateTimers();
++    Log::logger->log(Log::INFO, "fprint: paused scanning until input");
+ }
+ 
+ bool CFingerprint::createDeviceProxy() {
+@@ -221,9 +302,15 @@ void CFingerprint::handleVerifyStatus(const std::string& result, bool done) {
+             m_sPrompt = "Remove your finger and try again";
+             break;
+         case MATCH_DISCONNECTED:
+-            m_sFailureReason   = "Fingerprint device disconnected";
+-            m_sDBUSState.abort = true;
+-            break;
++            m_sFailureReason = "Fingerprint device disconnected";
++            stopVerify();
++            m_sDBUSState.verifying = false;
++            m_sDBUSState.done      = true;
++            m_sPrompt              = m_sFailureReason;
++            g_pHyprlock->enqueueForceUpdateTimers();
++            if (!m_sDBUSState.sleeping)
++                scheduleReconnect();
++            return;
+     }
+ 
+     if (!authenticated && !retry)
+@@ -231,46 +318,77 @@ void CFingerprint::handleVerifyStatus(const std::string& result, bool done) {
+     else if (retry)
+         g_pHyprlock->enqueueForceUpdateTimers();
+ 
+-    if (done || m_sDBUSState.abort)
++    if (done)
+         m_sDBUSState.done = true;
+ }
+ 
+-void CFingerprint::claimDevice() {
++void CFingerprint::claimDevice(bool isRetry) {
+     const auto currentUser = ""; // Empty string means use the caller's id.
+-    m_sDBUSState.device->callMethodAsync("Claim").onInterface(DEVICE).withArguments(currentUser).uponReplyInvoke([this](std::optional<sdbus::Error> e) {
+-        if (e)
++    m_sDBUSState.device->callMethodAsync("Claim").onInterface(DEVICE).withArguments(currentUser).uponReplyInvoke([this, isRetry](std::optional<sdbus::Error> e) {
++        if (e) {
+             Log::logger->log(Log::WARN, "fprint: could not claim device, {}", e->what());
+-        else {
++            m_sDBUSState.verifying = false;
++            m_sDBUSState.done      = true;
++            m_sPrompt = "Fingerprint reader unavailable";
++            g_pHyprlock->enqueueForceUpdateTimers();
++            scheduleReconnect();
++        } else {
+             Log::logger->log(Log::INFO, "fprint: claimed device");
+-            startVerify();
++            if (m_sDBUSState.sleeping) {
++                releaseDevice();
++                return;
++            }
++            m_sDBUSState.verifying = false;
++            startVerify(isRetry);
+         }
+     });
+ }
+ 
+ void CFingerprint::startVerify(bool isRetry) {
+-    m_sDBUSState.verifying = true;
+-    if (!m_sDBUSState.device) {
+-        if (!createDeviceProxy())
+-            return;
++    if (m_sDBUSState.sleeping || m_sDBUSState.verifying)
++        return;
+ 
+-        claimDevice();
++    if (m_pReconnectTimer) {
++        m_pReconnectTimer->cancel();
++        m_pReconnectTimer.reset();
++    }
++
++    m_sDBUSState.verifying = true;
++    m_sDBUSState.done      = false;
++
++    if (!m_sDBUSState.device) {
++        if (!createDeviceProxy()) {
++            m_sDBUSState.verifying = false;
++            m_sDBUSState.done      = true;
++            m_sDBUSState.device.reset();
++            m_sPrompt = "Fingerprint reader unavailable";
++            g_pHyprlock->enqueueForceUpdateTimers();
++            scheduleReconnect();
++            return;
++        }
++
++        claimDevice(isRetry);
+         return;
+     }
+     auto finger = "any"; // Any finger.
+     m_sDBUSState.device->callMethodAsync("VerifyStart").onInterface(DEVICE).withArguments(finger).uponReplyInvoke([this, isRetry](std::optional<sdbus::Error> e) {
+         if (e) {
+             Log::logger->log(Log::WARN, "fprint: could not start verifying, {}", e->what());
+-            if (isRetry)
+-                m_sFailureReason = "Fingerprint auth disabled (failed to restart)";
+-
+-        } else {
+-            Log::logger->log(Log::INFO, "fprint: started verifying");
+-            if (isRetry) {
+-                m_sDBUSState.retries++;
+-                m_sPrompt = "Could not match fingerprint. Try again.";
+-            } else
+-                m_sPrompt = m_sFingerprintReady;
++            m_sDBUSState.verifying = false;
++            m_sDBUSState.done      = true;
++            m_sPrompt = "Fingerprint reader unavailable";
++            g_pHyprlock->enqueueForceUpdateTimers();
++            scheduleReconnect();
++            return;
+         }
++
++        Log::logger->log(Log::INFO, "fprint: started verifying");
++        if (isRetry) {
++            m_sDBUSState.retries++;
++            m_sPrompt = "Could not match fingerprint. Try again.";
++        } else
++            m_sPrompt = m_sFingerprintReady;
++        armScanTimer();
+         g_pHyprlock->enqueueForceUpdateTimers();
+     });
+ }
+diff --git a/src/auth/Fingerprint.hpp b/src/auth/Fingerprint.hpp
+index e6fd94c..600a0b5 100644
+--- a/src/auth/Fingerprint.hpp
++++ b/src/auth/Fingerprint.hpp
+@@ -21,16 +21,17 @@ class CFingerprint : public IAuthImplementation {
+     virtual std::optional<std::string> getLastFailText();
+     virtual std::optional<std::string> getLastPrompt();
+     virtual void                       terminate();
++    virtual void                       onActivity();
+ 
+   private:
+     struct SDBUSState {
+         std::unique_ptr<sdbus::IProxy> device;
+ 
+-        bool                           abort     = false;
+-        bool                           done      = false;
+-        int                            retries   = 0;
+-        bool                           sleeping  = false;
+-        bool                           verifying = false;
++        bool                           done              = false;
++        int                            retries           = 0;
++        int                            reconnectAttempts = 0;
++        bool                           sleeping          = false;
++        bool                           verifying         = false;
+     } m_sDBUSState;
+ 
+     std::string m_sFingerprintReady;
+@@ -39,10 +40,17 @@ class CFingerprint : public IAuthImplementation {
+     std::string m_sPrompt{""};
+     std::string m_sFailureReason{""};
+ 
++    ASP<CTimer> m_pReconnectTimer;
++    ASP<CTimer> m_pScanTimer;
++
+     void        handleVerifyStatus(const std::string& result, const bool done);
++    void        scheduleReconnect();
++    void        armScanTimer();
++    void        scanTimeout();
++    void        cancelTimers();
+ 
+     bool        createDeviceProxy();
+-    void        claimDevice();
++    void        claimDevice(bool isRetry = false);
+     void        startVerify(bool isRetry = false);
+     bool        stopVerify();
+     bool        releaseDevice();
+diff --git a/src/core/Seat.cpp b/src/core/Seat.cpp
+index e03bb3e..0c1723b 100644
+--- a/src/core/Seat.cpp
++++ b/src/core/Seat.cpp
+@@ -1,5 +1,6 @@
+ #include "Seat.hpp"
+ #include "hyprlock.hpp"
++#include "../auth/Auth.hpp"
+ #include "../helpers/Log.hpp"
+ #include "../config/ConfigManager.hpp"
+ #include <chrono>
+@@ -33,6 +34,7 @@ void CSeatManager::registerSeat(SP<CCWlSeat> seat) {
+             static const auto HIDECURSOR = g_pConfigManager->getValue<Hyprlang::INT>("general:hide_cursor");
+             m_pPointer->setMotion([](CCWlPointer* r, uint32_t time, wl_fixed_t surface_x, wl_fixed_t surface_y) {
+                 g_pHyprlock->m_vMouseLocation = {wl_fixed_to_double(surface_x), wl_fixed_to_double(surface_y)};
++                g_pAuth->onActivity();
+ 
+                 if (!*HIDECURSOR)
+                     g_pHyprlock->onHover(g_pHyprlock->m_vMouseLocation);
+diff --git a/src/core/hyprlock.cpp b/src/core/hyprlock.cpp
+index 8f7c500..f50d2a2 100644
+--- a/src/core/hyprlock.cpp
++++ b/src/core/hyprlock.cpp
+@@ -609,6 +609,9 @@ void CHyprlock::onKey(uint32_t key, bool down) {
+     if (!m_sLockState.locked)
+         return;
+ 
++    if (down)
++        g_pAuth->onActivity();
++
+     if (down && std::chrono::system_clock::now() < m_tGraceEnds) {
+         fadeOutAndUnlock();
+         return;
+@@ -707,6 +710,8 @@ void CHyprlock::onClick(uint32_t button, bool down, const Vector2D& pos) {
+     if (!down)
+         return;
+ 
++    g_pAuth->onActivity();
++
+     if (!m_focusedOutput.lock())
+         return;
+ 
