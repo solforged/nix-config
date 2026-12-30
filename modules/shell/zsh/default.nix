@@ -121,13 +121,7 @@ in
               enable = true;
               nix-direnv.enable = true;
               enableZshIntegration = true;
-              # A sandboxed session can rewrite a project's flake, and direnv would build the
-              # result and load it here. Keep the dev shell that was built last until
-              # `nix-direnv-reload` asks for another, and say nothing but that one is waiting.
-              stdlib = ''
-                nix_direnv_manual_reload
-              '';
-              config.global.log_filter = "nix-direnv: cache (is out of date|does not exist)";
+              silent = true;
             };
 
             fzf = {

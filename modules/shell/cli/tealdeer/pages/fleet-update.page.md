@@ -30,10 +30,6 @@
 
 `nix flake init -t nix-config#{{python|node|bun|rust}}`
 
-- Build a project's dev shell, which direnv leaves as it is until asked, after reading what changed in the flake:
-
-`nix-direnv-reload`
-
 - Sign outgoing commits and push after reviewing:
 
 `git sp`
