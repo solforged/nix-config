@@ -141,7 +141,7 @@ in
       description = ''
         Per-host hardware age recipients (age-plugin-se on macOS, age-plugin-tpm
         on NixOS) used alongside yubikeyAgeRecipients for multi-recipient fnox
-        fleet secrets once 1Password is removed.
+        fleet secrets when my.fnox.useAgeFleetProvider is on.
       '';
     };
   };

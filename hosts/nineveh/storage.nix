@@ -85,7 +85,6 @@ in
         "tank/data".useTemplate = [ "important" ];
         "tank/photos".useTemplate = [ "important" ];
         "tank/backups/homeassistant".useTemplate = [ "important" ];
-        "tank/backups/bramble".useTemplate = [ "important" ];
         "tank/backups/postgres".useTemplate = [ "important" ];
         "tank/apps/postgres".useTemplate = [ "important" ];
         "tank/apps/state".useTemplate = [ "important" ];

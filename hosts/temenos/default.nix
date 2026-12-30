@@ -15,7 +15,6 @@
 
   my = {
     # Holds credentials, or manages a machine rather than a home.
-    bramble.cli.enable = false;
     bulla.enable = false;
     fnox.enable = false;
     fonts.enable = false;

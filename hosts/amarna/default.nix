@@ -69,7 +69,7 @@ in
       fileSystems = [ "/" ];
     };
 
-    # DigitalPersona U.are.U 4500 via libfprint for Bramble unlock;
+    # DigitalPersona U.are.U 4500 via libfprint for sudo and 1Password (polkit) unlock;
     # PAM fprintAuth stays opt-in per service (see modules/security/sudo/nixos.nix).
     fprintd.enable = true;
 

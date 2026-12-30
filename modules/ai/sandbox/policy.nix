@@ -9,18 +9,15 @@
 
   secretDirs = [
     "~/.config/age"
-    "~/.config/bramble"
     "~/.config/bulla"
     "~/.config/fnox"
     "~/.config/gh"
     "~/.config/git/guard"
-    "~/.local/share/bramble"
     "~/.local/state/bulla"
   ]
   ++ lib.optionals host.isDarwin [
     "~/.obsidian-headless"
     "~/Library/Application Support/BraveSoftware"
-    "~/Library/Application Support/Bramble"
     "~/Library/Application Support/Chromium"
     "~/Library/Application Support/Google/Chrome"
     "~/Library/Application Support/Signal"

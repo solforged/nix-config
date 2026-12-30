@@ -56,11 +56,6 @@
       url = "github:solforged/bulla";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    bramble = {
-      url = "github:bramble-sh/bramble";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =

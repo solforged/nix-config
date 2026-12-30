@@ -2,7 +2,6 @@
 { lib, ... }:
 {
   my = {
-    bramble.cli.enable = lib.mkDefault true;
     bulla = {
       enable = lib.mkDefault true;
       useForGitSigning = lib.mkDefault true;

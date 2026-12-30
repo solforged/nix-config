@@ -73,7 +73,7 @@ The pool is not created during install, because its member disks are the HDDs, n
 - `tank/data` (`/tank/data`, `recordsize=128K`) — personal files, static Codex `Photos` archive, `Sync` for Syncthing; snapshotted by `sanoid`.
 - `tank/media` (`/tank/media`, `recordsize=1M`) — `Movies`, `Shows`, `Anime`, `Books`; curated child datasets `tank/media/{music,audiobooks,podcasts}` mount at `/tank/media/{Music,Audiobooks,Podcasts}` and are snapshotted daily.
 - `tank/photos` (`/tank/photos`, `recordsize=1M`) — Immich managed library for phone backups; snapshotted.
-- `tank/backups/{homeassistant,bramble,postgres}` — isolated backup datasets for Home Assistant SMB, Bramble WebDAV, and nightly `postgresqlBackup` dumps; snapshotted.
+- `tank/backups/{homeassistant,postgres}` — isolated backup datasets for Home Assistant SMB and nightly `postgresqlBackup` dumps; snapshotted.
 - `tank/apps/{postgres,state,cache}` — app databases (`recordsize=16K`, `logbias=throughput` for Postgres), configs/SQLite state, and unsnapshotted caches (Jellyfin metadata/trickplay, Immich ML models, Attic chunks). Jellyfin transcode scratch mounts as a 16 GiB RAM `tmpfs` at `/tank/apps/cache/jellyfin/transcodes`.
 
 Root stays on Btrfs on the 128GB SSD so `/nix/store` and `/var/lib/bulla` never compete with app caches.

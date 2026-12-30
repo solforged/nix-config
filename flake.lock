@@ -17,26 +17,6 @@
         "type": "github"
       }
     },
-    "bramble": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1798604459,
-        "narHash": "sha256-ASC2Fl8iUZuZeaqS1CQN0ZKTApqZeRwbi7XTu5PCRnw=",
-        "owner": "bramble-sh",
-        "repo": "bramble",
-        "rev": "805ac7a7b6f10fc166f420cf6f097af2e58e6ff5",
-        "type": "github"
-      },
-      "original": {
-        "owner": "bramble-sh",
-        "repo": "bramble",
-        "type": "github"
-      }
-    },
     "brew-src": {
       "flake": false,
       "locked": {
@@ -595,7 +575,6 @@
     },
     "root": {
       "inputs": {
-        "bramble": "bramble",
         "bulla": "bulla",
         "determinate": "determinate",
         "disko": "disko",

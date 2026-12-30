@@ -1,12 +1,12 @@
-# Bulla and Bramble cutover runbook
+# Bulla cutover runbook
 
-This runbook moves the fleet from legacy 1Password SSH and signing to Bulla, per-host hardware keys, `pam_rssh`, Bramble, and multi-recipient `age` in `fnox` without locking any machine out.
+This runbook moves the fleet from legacy 1Password SSH and signing to Bulla, per-host hardware keys, and `pam_rssh` without locking any machine out. 1Password stays in place for the browser, `op`, and `fnox`.
 
 ## 1. Publish `bulla` and deploy Stage 1
 
 1. Push `~/src/bulla` to `github:solforged/bulla`, then replace `bulla.url = "path:/home/admin/src/bulla";` in `flake.nix` with `github:solforged/bulla` and run `nix flake lock --update-input bulla`.
 
-2. Switch all five hosts (`nh os switch` on `amarna` and `nineveh`; `nh darwin switch` on `hyperion`, `aster`, and `sigil`). Stage 1 keeps legacy 1Password active while installing `bulla`, `bulla-se-agent`, `ssh-tpm-agent`, `age-plugin-tpm`, `bramble`, and `nineveh`'s dormant hub services.
+2. Switch all five hosts (`nh os switch` on `amarna` and `nineveh`; `nh darwin switch` on `hyperion`, `aster`, and `sigil`). Stage 1 keeps legacy 1Password active while installing `bulla`, `bulla-se-agent`, `ssh-tpm-agent`, `age-plugin-tpm`, and `nineveh`'s dormant hub services.
 
 ## 2. Provision the `nineveh` trust hub
 
@@ -26,14 +26,9 @@ sudo -u bulla bulla init \
   --recipient age1tag1q2xxhz6gm9v3jvk2k4ud94fpa9p0l6rvg6fushf0zcpdcpdmdzgf5a3p3uw \
   --recipient age1tag1qvjk8kdulzd5kxq7sxc2f85zw7lgkfa2v68suxrsfx5k7rpfzc0ry9fudtt
 
-# 3. Create WebDAV backup credentials for Bramble (.bramble snapshots).
-sudo nix shell nixpkgs#apacheHttpd -c htpasswd -cB /etc/nix-config/bramble-webdav.htpasswd sol
-sudo chmod 640 /etc/nix-config/bramble-webdav.htpasswd
-sudo chown root:webdav /etc/nix-config/bramble-webdav.htpasswd
-
-# 4. Start the Bulla hub and WebDAV backup services.
-sudo systemctl restart bulla-hub webdav-server-rs
-sudo systemctl status bulla-hub ntfy-sh bramble-relay webdav-server-rs
+# 3. Start the Bulla hub.
+sudo systemctl restart bulla-hub
+sudo systemctl status bulla-hub ntfy-sh
 ```
 
 Copy the two `.key.age` files from `/var/lib/bulla/keys/` into an offline backup (they decrypt with either YubiKey PIV Slot 82 if `nineveh`'s motherboard is ever replaced).
@@ -74,21 +69,16 @@ age-plugin-se recipients -i ~/.config/age/se-identity.txt
 
 On `sigil` (headless Mac Studio) and `nineveh` (NixOS NAS), generate hardware `age` recipients (`age-plugin-se --access-control none` on `sigil`; `age-plugin-tpm` on `nineveh`) for multi-recipient `fnox` secrets.
 
-## 5. Migrate human passwords to Bramble and agent secrets to `fnox`
+## 5. Register keys and route SSH and signing through Bulla
 
-1. Export 1Password items into Bramble on `hyperion` or `amarna`, point signaling at `ws://nineveh.ostrich-rigel.ts.net:7400`, pair `amarna`, `aster`, and `neos`, and schedule encrypted `.bramble` WebDAV backups to `http://nineveh.ostrich-rigel.ts.net:4918/bramble/`.
+1. Add the collected SSH public keys and `age` recipients into `profiles/identity.nix`: `bullaGitSignKey` and `bullaAuthKey` (from Step 2), `fleetControllerKeys` (`amarna` TPM2 and `hyperion` SE), `leafTernKeys` (`aster` SE), and `fleetAgeRecipients` (all five hosts).
 
-2. Add the collected SSH public keys and `age` recipients into `profiles/identity.nix`: `bullaGitSignKey` and `bullaAuthKey` (from Step 2), `fleetControllerKeys` (`amarna` TPM2 and `hyperion` SE), `leafTernKeys` (`aster` SE), and `fleetAgeRecipients` (all five hosts).
+2. Register `bullaGitSignKey` on GitHub as a Signing key, and register `amarna` TPM2, `hyperion` SE, `aster` SE, and `bullaAuthKey` (for `sigil`) as Authentication keys.
 
-3. Register `bullaGitSignKey` on GitHub as a Signing key, and register `amarna` TPM2, `hyperion` SE, `aster` SE, and `bullaAuthKey` (for `sigil`) as Authentication keys.
-
-4. Flip the cutover flags in `profiles/base.nix`, `profiles/workstation.nix`, and `profiles/headless.nix`:
+3. Flip the cutover flags in `profiles/base.nix`:
 
    - `my.bulla.useForGitSigning = true;`
    - `my.bulla.useForFleetSsh = true;`
-   - `my.fnox.useAgeFleetProvider = true;`
-
-5. Re-encrypt shared agent secrets in `fnox` under `provider = "fleet"`, then remove `my.onePassword` from profiles and delete `modules/security/1password/` plus legacy `fleetSshKeys` and `githubSigningKey`.
 
 ## 6. Clean-slate history re-sign and `auto-update` reset
 

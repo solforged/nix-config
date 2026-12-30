@@ -1,7 +1,6 @@
 {
   imports = [
     ./1password
-    ./bramble
     ./bulla
     ./secrets
     ./sudo

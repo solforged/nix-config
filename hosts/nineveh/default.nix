@@ -49,13 +49,9 @@
 
   my = {
     # Headless management over Tailscale: Tern remote (UDP 8376), the
-    # verified signed-pull daemon, and the Bulla trust hub (signing + ntfy +
-    # Bramble signaling relay + encrypted WebDAV backups).
+    # verified signed-pull daemon, and the Bulla trust hub (signing + ntfy).
     autoUpdate.enable = true;
-    bullaHub = {
-      enable = true;
-      brambleBackup.directory = "/tank/backups/bramble";
-    };
+    bullaHub.enable = true;
     tern.enable = true;
     nixos.secureBoot = {
       enable = true;
