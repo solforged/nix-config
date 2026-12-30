@@ -186,6 +186,9 @@ in
           # still finds it. Tern's self-update leaves the file alone.
           launchd.user.agents.tern-remote.serviceConfig = {
             Label = "so.stencil.tern.remote";
+            # Attribute to Tern.app in macOS Login Items instead of the signing
+            # certificate's developer name ("Can Boluk").
+            AssociatedBundleIdentifiers = lib.mkIf (cfg.package == null) [ "so.stencil.tern" ];
             ProgramArguments = [
               ternExe
               "remote"

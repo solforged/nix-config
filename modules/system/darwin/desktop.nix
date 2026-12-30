@@ -43,34 +43,31 @@ in
   config = lib.mkIf cfg.enable {
     my.summon.enable = true;
 
-    # Map Caps Lock (0x700000039) to F13 (0x700000068) and clear macOS's
-    # built-in Caps Lock tap delay without Karabiner. Runs as a root
-    # LaunchDaemon so macOS 14.2+ accepts UserKeyMapping without TCC friction.
-    launchd = {
-      daemons.nix-config-capslock-f13.serviceConfig = {
-        ProgramArguments = [
-          "/usr/bin/hidutil"
-          "property"
-          "--set"
-          ''{"CapsLockDelayOverride":0,"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x700000068}]}''
-        ];
-        RunAtLoad = true;
-        StandardOutPath = "/var/log/nix-config-capslock-f13.log";
-        StandardErrorPath = "/var/log/nix-config-capslock-f13.log";
-      };
+    launchd.user.agents.skhd.serviceConfig = {
+      StandardOutPath = "${config.hm.xdg.stateHome}/skhd.log";
+      StandardErrorPath = "${config.hm.xdg.stateHome}/skhd.log";
+    };
 
-      user.agents.skhd.serviceConfig = {
-        StandardOutPath = "${config.hm.xdg.stateHome}/skhd.log";
-        StandardErrorPath = "${config.hm.xdg.stateHome}/skhd.log";
-      };
+    services.skhd = {
+      enable = true;
+      inherit skhdConfig;
+    };
+
+    hm = {
+      home.activation.ensureScreenshotsDir = hmLib.dag.entryAfter [ "writeBoundary" ] ''
+        run mkdir -p "${host.home}/Pictures/screenshots"
+      '';
 
       # Music Decoy (cask: homebrew.nix) impersonates Music (bundle id
       # com.apple.Music) so rcd routes Play/Pause to it instead of launching
       # the real Music app when nothing is playing. Unlike disabling rcd,
       # media keys keep working for other players. It blocks manual Music
       # launches too; quit it with `killall 'Music Decoy'` to use Music.
-      user.agents.music-decoy = lib.mkIf config.my.darwin.homebrew.enable {
-        serviceConfig = {
+      # Declared as a Home Manager agent so Login Items shows
+      # `nix-config-music-decoy` instead of opaque `open`.
+      launchd.agents.music-decoy = lib.mkIf config.my.darwin.homebrew.enable {
+        enable = true;
+        config = {
           ProgramArguments = [
             "/usr/bin/open"
             "-a"
@@ -82,75 +79,80 @@ in
       };
     };
 
-    # Suppress "Disk Not Ejected Properly" when a removable disk is unplugged
-    # without ejecting. No supported GUI toggle; DiskArbitrationd honors
-    # this system-wide preference. Restart it so the new value takes effect.
-    # nix-darwin ignores activation scripts under names of our own.
-    system.activationScripts.postActivation.text = ''
-      if ! /usr/bin/defaults read /Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist DADisableEjectNotification 2>/dev/null | /usr/bin/grep -Eqx '^(YES|1)$'; then
-        /usr/bin/defaults write /Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist DADisableEjectNotification -bool YES
-        /usr/bin/pkill diskarbitrationd || true
-      fi
-    '';
+    system = {
+      activationScripts = {
+        # Map Caps Lock (0x700000039) to F13 (0x700000068) and clear macOS's
+        # built-in Caps Lock tap delay without Karabiner. Runs inside
+        # `activationScripts.keyboard` (invoked as root at every boot by
+        # `org.nixos.activate-system` and on every switch), avoiding a separate
+        # root LaunchDaemon.
+        keyboard.text = lib.mkAfter ''
+          echo "configuring Caps Lock to F13..." >&2
+          /usr/bin/hidutil property --set '{"CapsLockDelayOverride":0,"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x700000068}]}' > /dev/null
+        '';
 
-    services.skhd = {
-      enable = true;
-      inherit skhdConfig;
-    };
-
-    hm.home.activation.ensureScreenshotsDir = hmLib.dag.entryAfter [ "writeBoundary" ] ''
-      run mkdir -p "${host.home}/Pictures/screenshots"
-    '';
-
-    system.defaults = {
-      NSGlobalDomain = {
-        KeyRepeat = 1;
-        InitialKeyRepeat = 10;
-        ApplePressAndHoldEnabled = false;
-        AppleKeyboardUIMode = 3;
-        AppleShowAllExtensions = true;
-        NSAutomaticCapitalizationEnabled = false;
-        NSAutomaticDashSubstitutionEnabled = false;
-        NSAutomaticPeriodSubstitutionEnabled = false;
-        NSAutomaticQuoteSubstitutionEnabled = false;
-        NSAutomaticSpellingCorrectionEnabled = false;
+        # Suppress "Disk Not Ejected Properly" when a removable disk is unplugged
+        # without ejecting. No supported GUI toggle; DiskArbitrationd honors
+        # this system-wide preference. Restart it so the new value takes effect.
+        # nix-darwin ignores activation scripts under names of our own.
+        postActivation.text = ''
+          if ! /usr/bin/defaults read /Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist DADisableEjectNotification 2>/dev/null | /usr/bin/grep -Eqx '^(YES|1)$'; then
+            /usr/bin/defaults write /Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist DADisableEjectNotification -bool YES
+            /usr/bin/pkill diskarbitrationd || true
+          fi
+        '';
       };
 
-      finder = {
-        AppleShowAllFiles = true;
-        ShowPathbar = true;
-        ShowStatusBar = true;
-        FXDefaultSearchScope = "SCcf";
-        FXPreferredViewStyle = "Nlsv";
-        FXEnableExtensionChangeWarning = false;
-        _FXSortFoldersFirst = true;
-      };
+      defaults = {
+        NSGlobalDomain = {
+          KeyRepeat = 1;
+          InitialKeyRepeat = 10;
+          ApplePressAndHoldEnabled = false;
+          AppleKeyboardUIMode = 3;
+          AppleShowAllExtensions = true;
+          NSAutomaticCapitalizationEnabled = false;
+          NSAutomaticDashSubstitutionEnabled = false;
+          NSAutomaticPeriodSubstitutionEnabled = false;
+          NSAutomaticQuoteSubstitutionEnabled = false;
+          NSAutomaticSpellingCorrectionEnabled = false;
+        };
 
-      desktopservices = {
-        DSDontWriteNetworkStores = true;
-        DSDontWriteUSBStores = true;
-      };
+        finder = {
+          AppleShowAllFiles = true;
+          ShowPathbar = true;
+          ShowStatusBar = true;
+          FXDefaultSearchScope = "SCcf";
+          FXPreferredViewStyle = "Nlsv";
+          FXEnableExtensionChangeWarning = false;
+          _FXSortFoldersFirst = true;
+        };
 
-      dock = {
-        autohide = true;
-        autohide-delay = 0.0;
-        autohide-time-modifier = 0.0;
-        show-recents = false;
-        orientation = "bottom";
-        tilesize = 36;
-        mru-spaces = false;
-        minimize-to-application = true;
-      };
+        desktopservices = {
+          DSDontWriteNetworkStores = true;
+          DSDontWriteUSBStores = true;
+        };
 
-      trackpad = {
-        Clicking = true;
-        TrackpadRightClick = true;
-      };
+        dock = {
+          autohide = true;
+          autohide-delay = 0.0;
+          autohide-time-modifier = 0.0;
+          show-recents = false;
+          orientation = "bottom";
+          tilesize = 36;
+          mru-spaces = false;
+          minimize-to-application = true;
+        };
 
-      screencapture = {
-        location = "${host.home}/Pictures/screenshots";
-        disable-shadow = true;
-        type = "png";
+        trackpad = {
+          Clicking = true;
+          TrackpadRightClick = true;
+        };
+
+        screencapture = {
+          location = "${host.home}/Pictures/screenshots";
+          disable-shadow = true;
+          type = "png";
+        };
       };
     };
   };

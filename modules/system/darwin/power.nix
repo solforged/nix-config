@@ -61,14 +61,15 @@ in
     '';
 
     launchd.daemons = lib.optionalAttrs acOnly {
-      nix-config-power-ac.serviceConfig = {
-        ProgramArguments = [
-          "/usr/bin/caffeinate"
-          "-s"
-        ];
-        KeepAlive = true;
-        RunAtLoad = true;
-        ProcessType = "Background";
+      nix-config-power-ac = {
+        # Uses a script so launchd.nix wraps it with a `nix-config-power-ac`
+        # trampoline instead of showing bare `caffeinate` in Login Items.
+        script = "exec /usr/bin/caffeinate -s";
+        serviceConfig = {
+          KeepAlive = true;
+          RunAtLoad = true;
+          ProcessType = "Background";
+        };
       };
     };
   };
