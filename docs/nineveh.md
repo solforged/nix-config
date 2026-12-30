@@ -68,39 +68,58 @@ After that, signed pushes to `main` reach `nineveh` automatically; no SSH login 
 
 ## ZFS data pool
 
-The pool is not created during install, because its member disks are the HDDs, not the OS SSD. After the first boot, confirm the five disks by-id and create a RAID-Z2 pool:
+The pool is not created during install, because its member disks are the HDDs, not the OS SSD. After the first boot, create the RAID-Z2 pool `tank` and split child datasets by workload (`hosts/nineveh/storage.nix` configures `sanoid` snapshots and monthly scrubs; `trim` stays off for HDDs):
 
-```sh
-ls -l /dev/disk/by-id/ata-*
-sudo zpool create -o ashift=12 -O compression=zstd -O atime=off tank raidz2 \
-  /dev/disk/by-id/ata-...
-sudo zfs create tank/data
-sudo chown admin:users /tank/data
-```
+- `tank/data` (`/tank/data`, `recordsize=128K`) — personal files, static Codex `Photos` archive, `Sync` for Syncthing; snapshotted by `sanoid`.
+- `tank/media` (`/tank/media`, `recordsize=1M`) — `Movies`, `Shows`, `Anime`, `Books`; curated child datasets `tank/media/{music,audiobooks,podcasts}` mount at `/tank/media/{Music,Audiobooks,Podcasts}` and are snapshotted daily.
+- `tank/photos` (`/tank/photos`, `recordsize=1M`) — Immich managed library for phone backups; snapshotted.
+- `tank/backups/{homeassistant,bramble,postgres}` — isolated backup datasets for Home Assistant SMB, Bramble WebDAV, and nightly `postgresqlBackup` dumps; snapshotted.
+- `tank/apps/{postgres,state,cache}` — app databases (`recordsize=16K`, `logbias=throughput` for Postgres), configs/SQLite state, and unsnapshotted caches (Jellyfin metadata/trickplay, Immich ML models, Attic chunks). Jellyfin transcode scratch mounts as a 16 GiB RAM `tmpfs` at `/tank/apps/cache/jellyfin/transcodes`.
 
-Once `tank` exists, add `zfs.extraPools = [ "tank" ];` under `boot` in `hosts/nineveh/default.nix` and push. Declaring the pool before it exists makes `zfs-import-tank.service` wait 60 seconds and exit 1, which turns every `nixos-rebuild switch` (and therefore `nix-config-auto-update`) into exit status 4. After enabling it, `boot.zfs.extraPools` imports `tank` on every boot, `services.zfs.autoScrub` scrubs monthly, and `services.zfs.trim` is off because the pool is HDD-only. Datasets mount natively through ZFS. Set `com.sun:auto-snapshot=true` on a dataset and enable `services.zfs.autoSnapshot` if you want automatic snapshots.
+Root stays on Btrfs on the 128GB SSD so `/nix/store` and `/var/lib/bulla` never compete with app caches.
 
-Root stays on Btrfs on the 128GB SSD; it is not part of the pool.
+## Samba shares
 
-## Samba share
+`services.samba` exports three tailnet-only shares over `tailscale0` (TCP 445, SMB2/3, no NetBIOS or winbind) with macOS `fruit` streams:
 
-`services.samba` exports `/tank/data` as the `data` share over `tailscale0` only (TCP 445, SMB2/3, no NetBIOS or winbind) with macOS `fruit` metadata streams. The Samba Unix account is `admin`; `/etc/samba/smbusers` maps the legacy `sol` username to it, so clients can authenticate as either `sol` or `admin` with the same Samba password.
+- `data` (`/tank/data`) and `media` (`/tank/media`, setgid `media`) for `admin` (with `/etc/samba/smbusers` mapping legacy `sol` to `admin`).
+- `ha-backups` (`/tank/backups/homeassistant`, non-browsable) restricted to the `ha_backup` system user.
 
-After the dataset exists, set the one-time Samba password:
+Set the one-time Samba passwords on `nineveh`:
 
 ```sh
 sudo smbpasswd -a admin
+sudo smbpasswd -a ha_backup
 ```
 
-On `amarna`, create the root-owned credentials file used by `my.nixos.nas`, then switch:
+On `amarna`, write `/etc/nix-config/nineveh-smb.cred` (`0600`, `username=sol` and `password=...`) for `my.nixos.nas`, then switch. Accessing `/mnt/nineveh/data` or `/mnt/nineveh/media` triggers the automounts, and `beets` uses `/mnt/nineveh/media/Music` (or `/Volumes/media/Music` on macOS).
 
-```sh
-printf 'username=sol\npassword=...\n' | sudo tee /etc/nix-config/nineveh-smb.cred >/dev/null
-sudo chmod 600 /etc/nix-config/nineveh-smb.cred
-nh os switch
-```
+## Tailnet services and secrets
 
-`ls /mnt/nineveh/data` then triggers the automount. Other Codex services and shares are migrated separately.
+`nineveh` is tagged `tag:nas` and exposes web applications exclusively as Tailscale Services (`svc:*`) via `my.tailscaleServices` (`modules/services/tailscale-services`). Every backend binds to `127.0.0.1` and receives automatic Let's Encrypt HTTPS and per-service Tailscale ACL isolation:
+
+| Service | URL | Backend |
+| --- | --- | --- |
+| Jellyfin (Radeon 890M VA-API) | `https://jellyfin.ostrich-rigel.ts.net` | `127.0.0.1:8096` |
+| Audiobookshelf | `https://audiobooks.ostrich-rigel.ts.net` | `127.0.0.1:8000` |
+| Navidrome (`beets` library) | `https://music.ostrich-rigel.ts.net` | `127.0.0.1:4533` |
+| Immich | `https://photos.ostrich-rigel.ts.net` | `127.0.0.1:2283` |
+| Seerr | `https://requests.ostrich-rigel.ts.net` | `127.0.0.1:5055` |
+| qBittorrent | `https://qbit.ostrich-rigel.ts.net` | `127.0.0.1:8080` |
+| Prowlarr | `https://prowlarr.ostrich-rigel.ts.net` | `127.0.0.1:9696` |
+| Sonarr | `https://sonarr.ostrich-rigel.ts.net` | `127.0.0.1:8989` |
+| Radarr | `https://radarr.ostrich-rigel.ts.net` | `127.0.0.1:7878` |
+| Bazarr | `https://bazarr.ostrich-rigel.ts.net` | `127.0.0.1:6767` |
+| Lidarr | `https://lidarr.ostrich-rigel.ts.net` | `127.0.0.1:8686` |
+| FileBrowser (`/tank/{data,media}`) | `https://files.ostrich-rigel.ts.net` | `127.0.0.1:8085` |
+| Syncthing (sync on `tailscale0:22000`) | `https://syncthing.ostrich-rigel.ts.net` | `127.0.0.1:8384` |
+| Attic Nix binary cache | `https://cache.ostrich-rigel.ts.net` | `127.0.0.1:8082` |
+
+Secret-dependent services stay dormant (`ConditionPathExists`) until their root-owned `0600` files exist under `/etc/nix-config/`:
+
+- `/etc/nix-config/atticd.env` — `ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64=...` (`openssl genrsa -traditional 4096 | base64 -w0`).
+
+Hardware and service failures (ZFS ZED, `smartd`, EDAC ECC checks, and critical unit `OnFailure=` hooks) publish locally to `http://127.0.0.1:2586/nineveh-alerts` on `nineveh`'s tailnet-only `ntfy-sh` server (subscribe to `nineveh-alerts` on `neos`).
 
 ## Verification
 

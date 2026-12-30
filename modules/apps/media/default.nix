@@ -25,8 +25,8 @@ in
 
     beetsDirectory = lib.mkOption {
       type = lib.types.str;
-      default = if host.isDarwin then "/Volumes/Data/Media/Music" else "/mnt/nineveh/data/Media/Music";
-      defaultText = lib.literalExpression ''if host.isDarwin then "/Volumes/Data/Media/Music" else "/mnt/nineveh/data/Media/Music"'';
+      default = if host.isDarwin then "/Volumes/media/Music" else "/mnt/nineveh/media/Music";
+      defaultText = lib.literalExpression ''if host.isDarwin then "/Volumes/media/Music" else "/mnt/nineveh/media/Music"'';
       description = "Music library directory configured in beets.";
     };
   };

@@ -10,7 +10,7 @@ let
 in
 {
   options.my.nixos.nas = {
-    enable = lib.mkEnableOption "tailnet CIFS NAS automount";
+    enable = lib.mkEnableOption "tailnet CIFS NAS automounts";
 
     host = lib.mkOption {
       type = lib.types.str;
@@ -18,16 +18,24 @@ in
       description = "Tailnet hostname or FQDN of the SMB/CIFS NAS server.";
     };
 
-    share = lib.mkOption {
-      type = lib.types.str;
-      example = "data";
-      description = "SMB share name exported by the NAS.";
-    };
-
-    mountPoint = lib.mkOption {
-      type = lib.types.str;
-      example = "/mnt/nineveh/data";
-      description = "Local directory path where the share is automounted on first access.";
+    shares = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            mountPoint = lib.mkOption {
+              type = lib.types.str;
+              example = "/mnt/nineveh/data";
+              description = "Local directory path where the share is automounted on first access.";
+            };
+          };
+        }
+      );
+      default = { };
+      example = {
+        data.mountPoint = "/mnt/nineveh/data";
+        media.mountPoint = "/mnt/nineveh/media";
+      };
+      description = "SMB shares exported by the NAS, keyed by share name.";
     };
 
     username = lib.mkOption {
@@ -56,33 +64,43 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = cfg.shares != { };
+        message = "my.nixos.nas.enable requires at least one share in my.nixos.nas.shares.";
+      }
+    ];
+
     environment.systemPackages = [ pkgs.cifs-utils ];
 
     # Automount on first access so boot never blocks waiting on Tailscale.
-    fileSystems.${cfg.mountPoint} = {
-      device = "//${cfg.host}/${cfg.share}";
-      fsType = "cifs";
-      options = [
-        "x-systemd.automount"
-        "noauto"
-        "x-systemd.idle-timeout=${cfg.idleTimeout}"
-        "x-systemd.device-timeout=5s"
-        "x-systemd.mount-timeout=30s"
-        "x-systemd.after=network-online.target"
-        "x-systemd.after=tailscaled.service"
-        "_netdev"
-        "username=${cfg.username}"
-        "domain=${cfg.domain}"
-        "credentials=${cfg.credentialsFile}"
-        "uid=${host.user}"
-        "gid=${config.users.users.${host.user}.group}"
-        "file_mode=0644"
-        "dir_mode=0755"
-        "iocharset=utf8"
-        "nosuid"
-        "nodev"
-        "noexec"
-      ];
-    };
+    fileSystems = lib.mapAttrs' (
+      shareName: shareCfg:
+      lib.nameValuePair shareCfg.mountPoint {
+        device = "//${cfg.host}/${shareName}";
+        fsType = "cifs";
+        options = [
+          "x-systemd.automount"
+          "noauto"
+          "x-systemd.idle-timeout=${cfg.idleTimeout}"
+          "x-systemd.device-timeout=5s"
+          "x-systemd.mount-timeout=30s"
+          "x-systemd.after=network-online.target"
+          "x-systemd.after=tailscaled.service"
+          "_netdev"
+          "username=${cfg.username}"
+          "domain=${cfg.domain}"
+          "credentials=${cfg.credentialsFile}"
+          "uid=${host.user}"
+          "gid=${config.users.users.${host.user}.group}"
+          "file_mode=0644"
+          "dir_mode=0755"
+          "iocharset=utf8"
+          "nosuid"
+          "nodev"
+          "noexec"
+        ];
+      }
+    ) cfg.shares;
   };
 }

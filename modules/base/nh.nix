@@ -2,6 +2,7 @@
   config,
   host,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -19,6 +20,8 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    hm.home.packages = [ pkgs.attic-client ];
+
     programs.nh = {
       enable = true;
       inherit (cfg) flake;

@@ -7,6 +7,16 @@
 let
   numtideSubstituter = "https://cache.numtide.com";
   numtidePublicKey = "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=";
+  fleetSubstituter = "https://cache.ostrich-rigel.ts.net/fleet";
+  fleetPublicKey = "fleet:essECmO3gV9XuCHsAGQOMJ+dmy6cfPX2/6uORqvgFxU=";
+  substituters = [
+    fleetSubstituter
+    numtideSubstituter
+  ];
+  publicKeys = [
+    fleetPublicKey
+    numtidePublicKey
+  ];
 in
 {
   nixpkgs = {
@@ -21,8 +31,8 @@ in
     # renders customSettings alphabetically, so `substituters` would appear
     # after `extra-substituters` and overwrite it.
     customSettings = {
-      substituters = [ numtideSubstituter ];
-      trusted-public-keys = [ numtidePublicKey ];
+      inherit substituters;
+      trusted-public-keys = publicKeys;
     };
     # Setting determinateNix.registry overrides flake-registry to /etc/nix/registry.json,
     # so pin nixpkgs alongside llm-agents and nix-config for offline CLI lookups.
@@ -36,8 +46,8 @@ in
 // lib.optionalAttrs host.isNixos {
   nix = {
     settings = {
-      extra-substituters = [ numtideSubstituter ];
-      extra-trusted-public-keys = [ numtidePublicKey ];
+      extra-substituters = substituters;
+      extra-trusted-public-keys = publicKeys;
     };
     # NixOS already pins nixpkgs via nixpkgs.flake.setFlakeRegistry.
     registry = {

@@ -106,8 +106,10 @@ in
       nas = {
         enable = true;
         host = "nineveh";
-        share = "data";
-        mountPoint = "/mnt/nineveh/data";
+        shares = {
+          data.mountPoint = "/mnt/nineveh/data";
+          media.mountPoint = "/mnt/nineveh/media";
+        };
         username = "sol";
         credentialsFile = "/etc/nix-config/nineveh-smb.cred";
       };
