@@ -1,10 +1,11 @@
 # Always-on Hermes Agent gateway isolated inside a NixOS MicroVM (cloud-hypervisor).
 # The guest runs in its own kernel and network namespace with no visibility into
 # host loopback services, /var/lib/bulla, /dev/tpm*, or NAS datasets other than
-# its dedicated state and cache directories.
+# its dedicated state, cache, and wiki directories.
 {
   config,
   host,
+  inputs,
   lib,
   pkgs,
   ...
@@ -23,6 +24,7 @@ let
     subnet = "10.200.91.0/30";
     stateDir = "/tank/apps/state/hermes";
     cacheDir = "/tank/apps/cache/hermes";
+    wikiDir = "/tank/apps/state/hermes-wiki";
     secretFile = "/etc/nix-config/hermes-op.env";
     sessionTokenFile = "/etc/nix-config/hermes-session-token";
     vmStateDir = "/var/lib/hermes-vm";
@@ -32,7 +34,42 @@ let
   vmMounts = [
     vm.stateDir
     vm.cacheDir
-  ];
+  ]
+  ++ lib.optional gw.nota.enable vm.wikiDir;
+
+  # Holds the Obsidian login, which the VM must never see.
+  wikiSyncHome = "/var/lib/hermes-wiki-sync";
+
+  # ob resolves symlinks itself and uploads their targets, so the VM could plant
+  # one that points at the login. Its vault has no symlinks; skip them all.
+  wikiOb = config.my.ai.memory.obsidianSync.package.overrideAttrs (old: {
+    postFixup = (old.postFixup or "") + ''
+      substituteInPlace $out/lib/obsidian-headless/cli.js --replace-fail \
+        'async reconcileSymbolicLinkCreation(e,t){' \
+        'async reconcileSymbolicLinkCreation(e,t){return;'
+    '';
+  });
+
+  wikiSyncScript = pkgs.writeShellApplication {
+    name = "hermes-wiki-sync";
+    runtimeInputs = [ pkgs.util-linux ];
+    text = ''
+      # Private to this service. It stops a file swapped for a symlink mid-read,
+      # which skipping symlinks in ob can't.
+      mount -o bind,nosymfollow ${vm.wikiDir} ${vm.wikiDir}
+      exec setpriv --reuid=hermes --regid=hermes --clear-groups ${
+        lib.getExe (
+          import ../memory/obsidian-sync.nix {
+            inherit lib pkgs;
+            package = wikiOb;
+            vault = vm.wikiDir;
+            # Nothing in the VM needs Obsidian's settings or should change them.
+            configs = "";
+          }
+        )
+      }
+    '';
+  };
 
   prepareScript = pkgs.writeShellApplication {
     name = "hermes-vm-prepare";
@@ -100,10 +137,15 @@ let
       pkgs.coreutils
       pkgs.openssh
       pkgs.systemd
+    ]
+    ++ lib.optionals gw.nota.enable [
+      pkgs.util-linux
+      wikiOb
     ];
     text = ''
+      usage="sudo hermes-vm [shell|restart|status|${lib.optionalString gw.nota.enable "wiki-login <vault>|"}<hermes args...>]"
       if [ "$(id -u)" -ne 0 ]; then
-        echo "Run as root: sudo hermes-vm [shell|restart|status|<hermes args...>]" >&2
+        echo "Run as root: $usage" >&2
         exit 1
       fi
 
@@ -119,9 +161,22 @@ let
 
       case "''${1:-}" in
         "")
-          echo "Usage: sudo hermes-vm [shell|restart|status|<hermes args...>]" >&2
+          echo "Usage: $usage" >&2
           exit 2
           ;;
+        ${lib.optionalString gw.nota.enable ''
+          wiki-login)
+            if [ "$#" -ne 2 ]; then
+              echo "Usage: sudo hermes-vm wiki-login <vault>" >&2
+              exit 2
+            fi
+            cd /
+            as_sync=(runuser -u hermes -- env HOME=${wikiSyncHome} ob)
+            "''${as_sync[@]}" login
+            "''${as_sync[@]}" sync-setup --vault "$2" --path ${vm.wikiDir} --device-name hermes-gateway
+            exec systemctl restart hermes-wiki-sync.service
+            ;;
+        ''}
         restart) exec systemctl restart microvm@hermes.service ;;
         status)
           systemctl status microvm@hermes.service --no-pager || true
@@ -151,6 +206,8 @@ in
       example = "https://hermes.ostrich-rigel.ts.net";
       description = "External HTTPS URL serving the Hermes gateway Webapp via Tailscale Services.";
     };
+
+    nota.enable = lib.mkEnableOption "Nota as the gateway's only memory, with the wiki synced by the host and shared into the VM";
 
     vcpu = lib.mkOption {
       type = lib.types.ints.positive;
@@ -203,6 +260,14 @@ in
               inherit vm;
               hermesPkg = cfg.package;
               hostStateVersion = host.stateVersion;
+              nota =
+                if gw.nota.enable then
+                  {
+                    inherit (config.my.ai.memory) package;
+                    plugin = "${inputs.nota}/hermes";
+                  }
+                else
+                  null;
               timeZone = config.time.timeZone;
               mkMutableConfigPy = ../../../lib/mkMutableConfig.py;
             };
@@ -249,9 +314,47 @@ in
             "d ${vm.cacheDir} 0750 hermes hermes -"
             "d ${vm.vmStateDir} 0700 root root -"
             "d ${vm.secretsDir} 0755 root root -"
+          ]
+          ++ lib.optionals gw.nota.enable [
+            "d ${vm.wikiDir} 0750 hermes hermes -"
+            "d ${wikiSyncHome} 0700 hermes hermes -"
           ];
 
           services = {
+            hermes-wiki-sync = lib.mkIf gw.nota.enable {
+              description = "Obsidian Sync for the wiki shared with the Hermes MicroVM";
+              wantedBy = [ "multi-user.target" ];
+              wants = [ "network-online.target" ];
+              after = [ "network-online.target" ];
+              environment.HOME = wikiSyncHome;
+              unitConfig = {
+                ConditionPathExists = "${wikiSyncHome}/.config/obsidian-headless/auth_token";
+                RequiresMountsFor = [ vm.wikiDir ];
+              };
+              serviceConfig = {
+                ExecStart = lib.getExe wikiSyncScript;
+                Restart = "on-failure";
+                RestartSec = 30;
+                UMask = "0077";
+                # Root only long enough to mount the view and become hermes.
+                CapabilityBoundingSet = [
+                  "CAP_SYS_ADMIN"
+                  "CAP_SETUID"
+                  "CAP_SETGID"
+                ];
+                NoNewPrivileges = true;
+                PrivateDevices = true;
+                PrivateMounts = true;
+                PrivateTmp = true;
+                ProtectHome = true;
+                ProtectSystem = "strict";
+                ReadWritePaths = [
+                  vm.wikiDir
+                  wikiSyncHome
+                ];
+              };
+            };
+
             hermes-vm-prepare = {
               description = "Stage host-only secrets and SSH keys for the Hermes MicroVM";
               before = [

@@ -3,6 +3,8 @@
   hermesPkg,
   hostStateVersion,
   mkMutableConfigPy,
+  # The nota package and its Hermes plugin, or null for Hermes's built-in memory.
+  nota,
   timeZone,
   vm,
 }:
@@ -15,6 +17,7 @@ let
   hermesHome = "/var/lib/hermes";
   hermesCache = "/var/cache/hermes";
   guestMac = "02:68:65:72:6d:01";
+  wikiDir = "${hermesHome}/wiki";
   opBin = "${pkgs._1password-cli}/bin/op";
   runtimeDir = "/run/user/${toString vm.uid}";
 
@@ -26,7 +29,8 @@ let
     DBUS_SESSION_BUS_ADDRESS = "unix:path=${runtimeDir}/bus";
     UV_CACHE_DIR = "${hermesCache}/uv";
     NPM_CONFIG_CACHE = "${hermesCache}/npm";
-  };
+  }
+  // lib.optionalAttrs (nota != null) { MEMORY_DIR = wikiDir; };
 
   guestTools = [
     hermesPkg
@@ -40,7 +44,8 @@ let
     pkgs.procps
     pkgs.ripgrep
     pkgs.uv
-  ];
+  ]
+  ++ lib.optional (nota != null) nota.package;
 
   pythonYaml = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
 
@@ -74,6 +79,16 @@ let
       # managed /etc/hermes/config.yaml overlay applies.
       python3 ${mkMutableConfigPy} yaml ${hermesHome}/config.yaml 600 ${configSpec}
 
+      ${
+        if nota != null then
+          ''
+            mkdir -p ${hermesHome}/plugins
+            ln -sfn ${nota.plugin} ${hermesHome}/plugins/nota
+          ''
+        else
+          "rm -f ${hermesHome}/plugins/nota"
+      }
+
       # Wait for the static TAP address and lingering user bus so the Webapp
       # bind never falls back to loopback and cron's systemd-run --user works.
       for _ in $(seq 1 20); do
@@ -105,7 +120,8 @@ let
       hermesPkg
       pkgs._1password-cli
       pkgs.bashInteractive
-    ];
+    ]
+    ++ lib.optional (nota != null) nota.package;
     text = ''
       ${lib.concatStringsSep "\n" (
         lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") hermesEnv
@@ -171,7 +187,13 @@ in
         mountPoint = vm.secretsDir;
         readOnly = true;
       }
-    ];
+    ]
+    ++ lib.optional (nota != null) {
+      proto = "virtiofs";
+      tag = "hermes-wiki";
+      source = vm.wikiDir;
+      mountPoint = wikiDir;
+    };
   };
 
   networking = {
@@ -249,22 +271,31 @@ in
   # Unattended/cron approval deny-locks are intentionally omitted here: the
   # MicroVM kernel, virtiofs mounts, and host egress firewall are the boundary.
   environment = {
-    etc."hermes/config.yaml".text = builtins.toJSON {
-      webapp = {
-        enabled = true;
-        host = vm.guestAddress;
-        inherit (vm) port;
-        public_url = vm.publicUrl;
-      };
-      dashboard.trusted_proxies = [ vm.hostAddress ];
-      platforms = {
-        api_server.enabled = false;
-        webhook.enabled = false;
-        msgraph_webhook.enabled = false;
-      };
-      security.redact_secrets = true;
-      vault.onepassword.enabled = false;
-    };
+    etc."hermes/config.yaml".text = builtins.toJSON (
+      {
+        webapp = {
+          enabled = true;
+          host = vm.guestAddress;
+          inherit (vm) port;
+          public_url = vm.publicUrl;
+        };
+        dashboard.trusted_proxies = [ vm.hostAddress ];
+        platforms = {
+          api_server.enabled = false;
+          webhook.enabled = false;
+          msgraph_webhook.enabled = false;
+        };
+        security.redact_secrets = true;
+        vault.onepassword.enabled = false;
+      }
+      // lib.optionalAttrs (nota != null) {
+        memory = {
+          memory_enabled = false;
+          user_profile_enabled = false;
+          provider = "nota";
+        };
+      }
+    );
 
     systemPackages = guestTools ++ [ vmExec ];
   };
@@ -296,7 +327,8 @@ in
           hermesHome
           hermesCache
           vm.secretsDir
-        ];
+        ]
+        ++ lib.optional (nota != null) wikiDir;
         path = guestTools ++ [ pkgs.systemd ];
         environment = hermesEnv // {
           HERMES_SUPERVISED_CHILD = "1";

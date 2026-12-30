@@ -53,6 +53,7 @@
     ai.hermes.gateway = {
       enable = true;
       publicUrl = "https://hermes.ostrich-rigel.ts.net";
+      nota.enable = true;
     };
     # Headless management over Tailscale: Tern remote (UDP 8376), the
     # verified signed-pull daemon, and the Bulla trust hub (signing + ntfy).

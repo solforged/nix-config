@@ -64,7 +64,7 @@ In Hermes Desktop on `hyperion` and `amarna`, add `https://hermes.ostrich-rigel.
 
 ### Nota as Hermes memory
 
-`my.ai.hermes.nota.enable` makes Nota the only memory of a local Hermes: it links the plugin into `~/.hermes/plugins/nota`, turns off the built-in `MEMORY.md` and `USER.md`, and requires `my.ai.memory.enable`. Only `amarna` enables it so far. Restart Hermes after switching, and run `hermes memory status` to check that `nota` is active.
+`my.ai.hermes.nota.enable` makes Nota the only memory of a local Hermes: it links the plugin into `~/.hermes/plugins/nota`, turns off the built-in `MEMORY.md` and `USER.md`, and requires `my.ai.memory.enable`. Only `amarna` enables it so far. The gateway has its own option; see [nineveh.md](./nineveh.md#gateway-memory). Restart Hermes after switching, and run `hermes memory status` to check that `nota` is active.
 
 Hermes picks out facts about you when a chat goes quiet or ends. `nota fact` lists them, and `/tend` reviews them into `user.md`. Update Nota on every host before turning this on, because older builds print a warning for each fact they can't read. To choose the model that finds facts, set `auxiliary.nota_facts` in `~/.hermes/config.yaml`.
 

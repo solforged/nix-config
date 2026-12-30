@@ -120,7 +120,8 @@ let
     "sonarr"
     "syncthing"
     "tailscaled-set"
-  ];
+  ]
+  ++ lib.optional config.my.ai.hermes.gateway.nota.enable "hermes-wiki-sync";
 in
 {
   services = {

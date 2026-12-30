@@ -124,7 +124,7 @@ Secret-dependent services stay dormant (`ConditionPathExists`) until their root-
 
 ### Hermes gateway
 
-`my.ai.hermes.gateway` runs `hermes gateway run --external-supervisor` inside a dedicated NixOS `microvm.nix` (`cloud-hypervisor`) guest (4 vCPU, 8 GiB RAM with free page reporting). Only `/tank/apps/state/hermes` (ZFS `sanoid` snapshots), `/tank/apps/cache/hermes`, `/nix/store` (read-only), and a staged read-only secrets directory cross into the guest. Host `nftables` rules drop every new connection from `hermes-vm0` to `nineveh`, RFC 1918 LAN subnets, and the tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), keeping host loopback services (`ntfy-sh:2586`, NAS apps), `/var/lib/bulla`, and `/tank/*` out of reach. Policy routing sends VM internet egress directly out `nineveh`'s WAN gateway, bypassing Mullvad exit nodes so Nous Portal, LLM APIs, and web search avoid exit-IP challenges.
+`my.ai.hermes.gateway` runs `hermes gateway run --external-supervisor` inside a dedicated NixOS `microvm.nix` (`cloud-hypervisor`) guest (4 vCPU, 8 GiB RAM with free page reporting). Only `/tank/apps/state/hermes` (ZFS `sanoid` snapshots), `/tank/apps/cache/hermes`, the wiki described below, `/nix/store` (read-only), and a staged read-only secrets directory cross into the guest. Host `nftables` rules drop every new connection from `hermes-vm0` to `nineveh`, RFC 1918 LAN subnets, and the tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), keeping host loopback services (`ntfy-sh:2586`, NAS apps), `/var/lib/bulla`, and `/tank/*` out of reach. Policy routing sends VM internet egress directly out `nineveh`'s WAN gateway, bypassing Mullvad exit nodes so Nous Portal, LLM APIs, and web search avoid exit-IP challenges.
 
 Before connecting clients, add an `autoApprovers` entry and tailnet ACL grant allowing `hyperion`, `amarna`, and `neos` to reach `svc:hermes:443`. Then seed `/etc/nix-config/hermes-op.env` (`0600`), start the VM, and enroll Nous Portal OAuth and 1Password secrets inside the guest via `sudo hermes-vm`:
 
@@ -139,6 +139,20 @@ sudo hermes-vm model
 sudo hermes-vm restart
 sudo hermes-vm status
 ```
+
+#### Gateway memory
+
+`my.ai.hermes.gateway.nota.enable` makes Nota the gateway's only memory. The host runs Obsidian Sync on `/tank/apps/state/hermes-wiki` and shares that folder into the VM as `~/wiki`. The Obsidian login stays on the host in `/var/lib/hermes-wiki-sync`. After the first switch, sign in once and check both ends:
+
+```sh
+sudo hermes-vm wiki-login memory-wiki
+systemctl status hermes-wiki-sync
+sudo hermes-vm memory status
+```
+
+The agent can edit any wiki page, and Obsidian Sync carries the change to every device. The host's `ob` ignores symlinks, so the VM can't use one to read the login. Facts the gateway learns sync like everything else, so `nota fact` lists them on any host.
+
+To undo it, set the option to `false` and switch. The settings live in the VM's managed config, so a rollback also restores the built-in memory.
 
 Hardware and service failures (ZFS ZED, `smartd`, EDAC ECC checks, and critical unit `OnFailure=` hooks) publish locally to `http://127.0.0.1:2586/nineveh-alerts` on `nineveh`'s tailnet-only `ntfy-sh` server (subscribe to `nineveh-alerts` on `neos`).
 
