@@ -42,8 +42,26 @@ in
     enableRedistributableFirmware = lib.mkDefault true;
   };
 
-  # Phone pairing on the LAN; UWSM launches kdeconnectd with Hyprland.
-  programs.kdeconnect.enable = true;
+  # Phone pairing scoped to Tailscale (add amarna by Tailscale IP after opening
+  # TCP/UDP 1714-1764 in the tailnet ACL); UWSM launches kdeconnectd with Hyprland.
+  programs.kdeconnect = {
+    enable = true;
+    openFirewall = false;
+  };
+
+  networking.firewall.interfaces.tailscale0 =
+    let
+      kdeconnectPorts = [
+        {
+          from = 1714;
+          to = 1764;
+        }
+      ];
+    in
+    {
+      allowedTCPPortRanges = kdeconnectPorts;
+      allowedUDPPortRanges = kdeconnectPorts;
+    };
 
   services = {
     btrfs.autoScrub = {

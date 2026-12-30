@@ -74,7 +74,8 @@ in
       ];
       description = ''
         Shared 1Password Fleet SSH public key(s) exposed only on controller
-        hosts (hyperion, amarna) and authorized for OpenSSH TCP 22 fleet-wide.
+        hosts (hyperion, amarna) and authorized for OpenSSH TCP 22 and Tern
+        remote UDP 8376 fleet-wide.
       '';
     };
 

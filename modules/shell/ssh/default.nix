@@ -13,7 +13,7 @@ let
   hmLib = inputs.home-manager.lib.hm;
 
   useOpAgent = opCfg.enable && opCfg.sshAgent;
-  phoneTernKeys = config.my.identity.phoneTernKeys;
+  ternAuthorizedKeys = config.my.identity.phoneTernKeys ++ config.my.identity.fleetSshKeys;
 
   # Quotes are required around the macOS path because OpenSSH splits unquoted
   # directive values on whitespace ("Group Containers").
@@ -30,8 +30,8 @@ let
     "sigil"
   ];
 
-  phoneTernKeysFile = pkgs.writeText "phone-tern-authorized-keys" (
-    lib.concatStringsSep "\n" phoneTernKeys + "\n"
+  ternAuthorizedKeysFile = pkgs.writeText "tern-authorized-keys" (
+    lib.concatStringsSep "\n" ternAuthorizedKeys + "\n"
   );
 
   syncAuthorizedKeys = pkgs.writeShellApplication {
@@ -63,7 +63,7 @@ let
           fi
           printf '%s\n' "$key" >>"$auth_keys"
         fi
-      done <${phoneTernKeysFile}
+      done <${ternAuthorizedKeysFile}
     '';
   };
 in
@@ -80,7 +80,7 @@ in
 
   config = lib.mkIf cfg.enable {
     home-manager.users.${host.user} = {
-      home.activation.phoneTernAuthorizedKeys = lib.mkIf (phoneTernKeys != [ ]) (
+      home.activation.ternAuthorizedKeys = lib.mkIf (ternAuthorizedKeys != [ ]) (
         hmLib.dag.entryAfter [ "linkGeneration" ] ''
           run ${lib.getExe syncAuthorizedKeys}
         ''

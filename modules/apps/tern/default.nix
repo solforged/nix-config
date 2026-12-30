@@ -50,6 +50,21 @@ in
         (such as self-updating /Applications/Tern.app on macOS).
       '';
     };
+
+    remote = {
+      enable = lib.mkEnableOption "declarative Tern remote user service (UDP 8376 over Tailscale)" // {
+        default = host.isNixos;
+      };
+
+      relay = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          Relay URL passed to `tern remote serve --relay`, or null to pass
+          `--relay none` so remote sessions stay strictly direct over Tailscale.
+        '';
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -104,10 +119,50 @@ in
         # /Applications/Nix Apps/Tern.app alongside /run/current-system/sw/bin/tern.
         environment.systemPackages = lib.optional (cfg.package != null) cfg.package;
       })
-      (lib.optionalAttrs host.isNixos {
-        # Allow Tern remote (Plane 2, e.g. Pixel 11 Pro) over Tailscale UDP 8376.
-        networking.firewall.interfaces.tailscale0.allowedUDPPorts = [ 8376 ];
-      })
+      (lib.optionalAttrs host.isNixos (
+        lib.mkIf cfg.remote.enable {
+          assertions = [
+            {
+              assertion = cfg.package != null;
+              message = "my.tern.remote.enable requires my.tern.package to be non-null.";
+            }
+          ];
+
+          # Allow Tern remote (Plane 2, e.g. Pixel 11 Pro) over Tailscale UDP 8376.
+          networking.firewall.interfaces.tailscale0.allowedUDPPorts = [ 8376 ];
+
+          # Keep the user service running across logout and before graphical login.
+          users.users.${host.user}.linger = lib.mkDefault true;
+
+          home-manager.users.${host.user}.systemd.user.services.tern-remote = {
+            Unit = {
+              Description = "Tern remote sessions (this user)";
+              Documentation = "https://stencil.so";
+              After = [ "network-online.target" ];
+              StartLimitIntervalSec = 60;
+              StartLimitBurst = 10;
+            };
+            Service = {
+              Type = "exec";
+              ExecStart = lib.concatStringsSep " " [
+                (lib.getExe cfg.package)
+                "remote"
+                "serve"
+                "--user"
+                "--relay"
+                (if cfg.remote.relay == null then "none" else cfg.remote.relay)
+              ];
+              Restart = "on-failure";
+              RestartSec = 2;
+              RestartPreventExitStatus = 2;
+              # Keep the session daemon and running shells alive across restarts.
+              KillMode = "process";
+              TimeoutStopSec = 10;
+            };
+            Install.WantedBy = [ "default.target" ];
+          };
+        }
+      ))
     ]
   );
 }
