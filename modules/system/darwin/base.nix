@@ -9,6 +9,9 @@
 let
   linuxBuilder = config.determinateNix.nixosVmBasedLinuxBuilder;
   linuxBuilderDiskMiB = 64 * 1024;
+  # The builder's read-only store image is rebuilt from this closure at every start.
+  builderClosure = linuxBuilder.package.nixosConfig.system.build.toplevel;
+  builderDisk = "${linuxBuilder.workingDirectory}/${linuxBuilder.package.nixosConfig.networking.hostName}.qcow2";
 in
 {
   # Determinate Nix manages the Nix daemon, /etc/nix/nix.conf, and nix.enable.
@@ -27,6 +30,23 @@ in
     };
   };
 
+  # The builder's store image is rebuilt from its system closure at every start, while the
+  # Nix database and writable store layer stay on the disk. When the closure changes, the
+  # database still lists paths from the old image as valid; Nix then copies and substitutes
+  # nothing, and a build that needs one fails setting up its environment ("getting
+  # attributes of path ...: No such file or directory"). Drop the disk with the closure: it
+  # holds only cached builds. create-builder does not return, so this runs before it.
+  launchd.daemons.${linuxBuilder.hostName}.script = lib.mkIf linuxBuilder.enable (
+    lib.mkBefore ''
+      builderClosure=${builderClosure}
+      builderStamp=${linuxBuilder.workingDirectory}/store-closure
+      if [ "$(cat "$builderStamp" 2>/dev/null)" != "$builderClosure" ]; then
+        rm -f ${builderDisk}
+        echo "$builderClosure" > "$builderStamp"
+      fi
+    ''
+  );
+
   system = {
     primaryUser = host.user;
     inherit (host) stateVersion;
@@ -36,7 +56,7 @@ in
     # drop a smaller one; the builder restarts with its new configuration and creates another.
     activationScripts.preActivation.text = lib.mkIf linuxBuilder.enable (
       lib.mkAfter ''
-        builderDisk=${linuxBuilder.workingDirectory}/nixos.qcow2
+        builderDisk=${builderDisk}
         # Bytes 24 to 31 of a qcow2 file are its size.
         if [ -e "$builderDisk" ] &&
           [ "$((16#$(/usr/bin/xxd -s 24 -l 8 -p "$builderDisk")))" -lt ${

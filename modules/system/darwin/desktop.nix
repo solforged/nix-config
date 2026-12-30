@@ -63,7 +63,35 @@ in
         StandardOutPath = "${config.hm.xdg.stateHome}/skhd.log";
         StandardErrorPath = "${config.hm.xdg.stateHome}/skhd.log";
       };
+
+      # Music Decoy (cask: homebrew.nix) impersonates Music (bundle id
+      # com.apple.Music) so rcd routes Play/Pause to it instead of launching
+      # the real Music app when nothing is playing. Unlike disabling rcd,
+      # media keys keep working for other players. It blocks manual Music
+      # launches too; quit it with `killall 'Music Decoy'` to use Music.
+      user.agents.music-decoy = lib.mkIf config.my.darwin.homebrew.enable {
+        serviceConfig = {
+          ProgramArguments = [
+            "/usr/bin/open"
+            "-a"
+            "Music Decoy"
+          ];
+          RunAtLoad = true;
+          LimitLoadToSessionType = "Aqua";
+        };
+      };
     };
+
+    # Suppress "Disk Not Ejected Properly" when a removable disk is unplugged
+    # without ejecting. No supported GUI toggle; DiskArbitrationd honors
+    # this system-wide preference. Restart it so the new value takes effect.
+    # nix-darwin ignores activation scripts under names of our own.
+    system.activationScripts.postActivation.text = ''
+      if ! /usr/bin/defaults read /Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist DADisableEjectNotification 2>/dev/null | /usr/bin/grep -Eqx '^(YES|1)$'; then
+        /usr/bin/defaults write /Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist DADisableEjectNotification -bool YES
+        /usr/bin/pkill diskarbitrationd || true
+      fi
+    '';
 
     services.skhd = {
       enable = true;

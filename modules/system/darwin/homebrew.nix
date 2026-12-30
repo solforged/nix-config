@@ -45,7 +45,9 @@ in
 
     homebrew = {
       enable = true;
-      inherit (cfg) brews casks;
+      inherit (cfg) brews;
+      # Music Decoy: see the music-decoy LaunchAgent in desktop.nix.
+      casks = cfg.casks ++ lib.optionals config.my.darwin.desktop.enable [ "music-decoy" ];
       onActivation = {
         cleanup = cfg.onActivationCleanup;
         autoUpdate = false;

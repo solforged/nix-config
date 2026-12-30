@@ -36,6 +36,7 @@ LOGIN_PASS = "vm-test-login-pass"
 TPM_PIN = "654321"
 ROOT_PROMPT = "VM_ROOT# "
 USER_PROMPT = "VM_USER$ "
+KERNEL_MIN_CHECK = 'printf "7.3\\n%s\\n" "$(uname -r)" | sort -VC'
 
 PASS_PROMPT_RE = re.compile(r"Please enter passphrase[^:]*:")
 PIN_PROMPT_RE = re.compile(r"Please enter (?:TPM2 |LUKS2 token )?PIN[^:]*:")
@@ -294,7 +295,7 @@ def phase1_iso_install(
         child.expect_exact(ROOT_PROMPT, timeout=15)
 
         # Verify custom ISO kernel, hardware safeguards, services, and exFAT USB mount.
-        shell_run(child, ROOT_PROMPT, "uname -r | grep -q '^7\\.3\\.'")
+        shell_run(child, ROOT_PROMPT, KERNEL_MIN_CHECK)
         shell_run(child, ROOT_PROMPT, "grep -q 'modprobe.blacklist=nouveau' /proc/cmdline")
         shell_run(child, ROOT_PROMPT, "! lsmod | grep -q '^nouveau '")
         shell_run(
@@ -408,7 +409,7 @@ def phase2_secure_boot_and_tpm(
         if "SB=1 SM=0" not in out:
             raise RuntimeError(f"expected SecureBoot=1 and SetupMode=0, got:\n{out}")
 
-        shell_run(child, USER_PROMPT, "uname -r | grep -q '^7\\.3\\.'")
+        shell_run(child, USER_PROMPT, KERNEL_MIN_CHECK)
         shell_run(child, USER_PROMPT, "findmnt -no FSTYPE / /home /nix /var/log | grep -vx btrfs && exit 1 || true")
         shell_run(child, USER_PROMPT, "command -v zsh fnox nh omp git nvim age tern >/dev/null")
 
