@@ -25,6 +25,7 @@ let
     "amarna"
     "aster"
     "hyperion"
+    "nineveh"
     "sigil"
   ];
 

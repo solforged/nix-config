@@ -13,6 +13,16 @@ in
       Secure Boot through Lanzaboote with systemd initrd and TPM2 support.
       Keys are generated on first boot and, with the firmware in setup mode,
       enrolled on the next; see docs/secure-boot.md'';
+
+    tpm2Pin = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Require a PIN when unlocking the LUKS volume with the TPM2 slot.
+        Disable on headless hosts so they boot unattended; the token remains
+        sealed to Secure Boot state (PCR 7) and PCR 15 = 0.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {

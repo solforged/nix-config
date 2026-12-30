@@ -1,6 +1,6 @@
 # nix-config
 
-Declarative macOS (`nix-darwin`) and NixOS fleet configuration for `amarna`, `aster`, `hyperion`, `sigil`, and the `vm-linux` test host.
+Declarative macOS (`nix-darwin`) and NixOS fleet configuration for `amarna`, `aster`, `hyperion`, `nineveh`, `sigil`, and the `vm-linux` test host.
 
 ## Repository layout
 
@@ -34,7 +34,7 @@ Preview or activate from the checkout on the target host:
 After bootstrap, apply updates with `nh` (`nh darwin switch` on macOS or `nh os switch` on NixOS), and verify changes locally before pushing:
 
 ```sh
-nix flake check               # Evaluate all five hosts and run linters and tests
+nix flake check               # Evaluate all six hosts and run linters and tests
 nix fmt                       # Format Nix files
 nix develop                   # Enter the dev shell (includes the local lint helper)
 ```
@@ -49,3 +49,4 @@ From the checkout, `nix build .#fleet-manual` writes the guides and both `my.*` 
 - [docs/bootstrap.md](./docs/bootstrap.md): Host cutover, post-bootstrap checks, updates, and rollback.
 - [docs/signing.md](./docs/signing.md): Two-plane SSH access, Git signing, phone approval, and `fnox`.
 - [docs/secure-boot.md](./docs/secure-boot.md): Bare-metal NixOS provisioning, LUKS2, Lanzaboote, and TPM2 unlock.
+- [docs/nineveh.md](./docs/nineveh.md): Minisforum N5 Pro NAS firmware setup, ZFS data pool, and post-install checks.

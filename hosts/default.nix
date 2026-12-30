@@ -25,6 +25,14 @@
     homeStateVersion = "26.11";
   };
 
+  nineveh = {
+    platform = "nixos";
+    system = "x86_64-linux";
+    user = "admin";
+    stateVersion = "26.11";
+    homeStateVersion = "26.11";
+  };
+
   sigil = {
     platform = "darwin";
     system = "aarch64-darwin";

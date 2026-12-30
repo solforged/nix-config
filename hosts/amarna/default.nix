@@ -93,11 +93,11 @@ in
     nixos = {
       nas = {
         enable = true;
-        host = "codex";
+        host = "nineveh";
         share = "data";
-        mountPoint = "/mnt/codex/data";
+        mountPoint = "/mnt/nineveh/data";
         username = "sol";
-        credentialsFile = "/etc/nix-config/codex-smb.cred";
+        credentialsFile = "/etc/nix-config/nineveh-smb.cred";
       };
       nvidia.enable = true;
       secureBoot.enable = true;

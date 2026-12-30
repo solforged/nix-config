@@ -299,18 +299,27 @@ cmd_enroll() {
 }
 
 cmd_finish() {
-    local host=$1 luks_info luks_dev
+    local host=$1 luks_info luks_dev tpm2_pin
     if [ "$(efi_var SecureBoot)" != 1 ] || [ "$(efi_var SetupMode)" != 0 ]; then
         die "Secure Boot is not enforcing yet. If keys are enrolled, set the firmware's OS Type to Windows UEFI mode."
     fi
     luks_info=$(resolve_disko_luks "$host")
     luks_dev=$(jq -r .luksDev <<<"$luks_info")
+    tpm2_pin=$(nix eval --json "$FLAKE#nixosConfigurations.$host.config.my.nixos.secureBoot.tpm2Pin")
     sudo sbctl verify || true
-    echo "Binding the TPM to Secure Boot state (PCR 7) and PCR 15 = 0, behind a PIN."
-    echo "Unlock with the passphrase or recovery key, then choose the PIN:"
-    sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-with-pin=yes \
-        --tpm2-pcrs="7+15:sha256=$pcr15_zero" "$luks_dev"
-    echo "Done: from the next boot the disk unlocks with the TPM PIN."
+    if [ "$tpm2_pin" = true ]; then
+        echo "Binding the TPM to Secure Boot state (PCR 7) and PCR 15 = 0, behind a PIN."
+        echo "Unlock with the passphrase or recovery key, then choose the PIN:"
+        sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-with-pin=yes \
+            --tpm2-pcrs="7+15:sha256=$pcr15_zero" "$luks_dev"
+        echo "Done: from the next boot the disk unlocks with the TPM PIN."
+    else
+        echo "Binding the TPM to Secure Boot state (PCR 7) and PCR 15 = 0 for unattended unlock."
+        echo "Unlock with the passphrase or recovery key to authorize the new slot:"
+        sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto \
+            --tpm2-pcrs="7+15:sha256=$pcr15_zero" "$luks_dev"
+        echo "Done: from the next boot the disk unlocks with the TPM alone."
+    fi
 }
 
 bad_usage() {

@@ -8,24 +8,25 @@ Tailscale SSH stays disabled (`--ssh=false`) across every host. Inbound remote a
 
 ### Plane 1: Tailnet OpenSSH (TCP 22)
 
-All four hosts run OpenSSH restricted to Tailscale, reading only the root-owned `/etc/nix-config/tailnet-ssh-authorized-keys` file. Every server enforces `AllowUsers admin`, `PasswordAuthentication no`, `AllowTcpForwarding no`, `AllowAgentForwarding no`, `X11Forwarding no`, and `PermitTunnel no`.
+All five hosts run OpenSSH restricted to Tailscale, reading only the root-owned `/etc/nix-config/tailnet-ssh-authorized-keys` file. Every server enforces `AllowUsers admin`, `PasswordAuthentication no`, `AllowTcpForwarding no`, `AllowAgentForwarding no`, `X11Forwarding no`, and `PermitTunnel no`.
 
-On macOS (`hyperion`, `aster`, and `sigil`), a dedicated `org.nixos.nix-config-tailnet-sshd` LaunchDaemon listens on `127.0.0.1:22022` and publishes port 22 via `tailscale serve --bg --tcp=22 tcp://127.0.0.1:22022` (published automatically on `sigil` with `my.tailnetSsh.autoPublish = true`). On NixOS (`amarna`), `services.openssh` accepts connections only on `tailscale0:22`, with `services.tailscale.useRoutingFeatures = "client"` configured for exit-node compatibility.
+On macOS (`hyperion`, `aster`, and `sigil`), a dedicated `org.nixos.nix-config-tailnet-sshd` LaunchDaemon listens on `127.0.0.1:22022` and publishes port 22 via `tailscale serve --bg --tcp=22 tcp://127.0.0.1:22022` (published automatically on `sigil` with `my.tailnetSsh.autoPublish = true`). On NixOS (`amarna`, `nineveh`), `services.openssh` accepts connections only on `tailscale0:22`, with `services.tailscale.useRoutingFeatures = "client"` configured for exit-node compatibility.
 
 Hosts divide into controllers and leaves:
 
 | Host | Role | Outbound fleet SSH aliases | 1Password `agent.toml` keys | Inbound OpenSSH keys |
 | --- | --- | --- | --- | --- |
-| `hyperion` | Controller (macOS) | All four hosts | `GitHub`, `Fleet SSH` | `Fleet SSH` (+ break-glass) |
-| `amarna` | Controller (NixOS) | All four hosts | `GitHub`, `Fleet SSH` | `Fleet SSH` (+ break-glass) |
+| `hyperion` | Controller (macOS) | All five hosts | `GitHub`, `Fleet SSH` | `Fleet SSH` (+ break-glass) |
+| `amarna` | Controller (NixOS) | All five hosts | `GitHub`, `Fleet SSH` | `Fleet SSH` (+ break-glass) |
 | `aster` | Leaf workstation (macOS) | None | `GitHub` only | `Fleet SSH` (+ break-glass) |
 | `sigil` | Headless leaf (macOS) | None | None (CLI only) | `Fleet SSH` (+ break-glass) |
+| `nineveh` | Headless leaf NAS (NixOS) | None | None (CLI only) | `Fleet SSH` (+ break-glass) |
 
-Only controllers enable `my.ssh.fleetAliases = true` and `my.onePassword.allowFleetSsh = true`. The shared `Fleet SSH` key in `my.identity.fleetSshKeys` authorizes inbound OpenSSH on all four hosts while remaining inaccessible to leaf machines.
+Only controllers enable `my.ssh.fleetAliases = true` and `my.onePassword.allowFleetSsh = true`. The shared `Fleet SSH` key in `my.identity.fleetSshKeys` authorizes inbound OpenSSH on all five hosts while remaining inaccessible to leaf machines.
 
 ### Plane 2: Tern remote (UDP 8376)
 
-The Android phone (`neos`, Google Pixel 11 Pro) never receives TCP 22 OpenSSH access. Interactive sessions from `neos` use Tern remote over Tailscale (`UDP 8376`), which reads writable `0600 ~/.ssh/authorized_keys`. Home Manager activation rewrites a marked `nix-config` block in `~/.ssh/authorized_keys` with every public key in `my.identity.phoneTernKeys` and `my.identity.fleetSshKeys`, leaving entries added by `tern remote pair` outside the block untouched. This lets both `neos` and controller workstations connect over Tern remote, and removing a key from `my.identity` revokes it on the next switch. On NixOS (`amarna`), `my.tern.remote` runs `tern-remote.service` as a lingering user service with `--relay none` and restricts UDP 8376 to `tailscale0`.
+The Android phone (`neos`, Google Pixel 11 Pro) never receives TCP 22 OpenSSH access. Interactive sessions from `neos` use Tern remote over Tailscale (`UDP 8376`), which reads writable `0600 ~/.ssh/authorized_keys`. Home Manager activation rewrites a marked `nix-config` block in `~/.ssh/authorized_keys` with every public key in `my.identity.phoneTernKeys` and `my.identity.fleetSshKeys`, leaving entries added by `tern remote pair` outside the block untouched. This lets both `neos` and controller workstations connect over Tern remote, and removing a key from `my.identity` revokes it on the next switch. On NixOS (`amarna`, `nineveh`), `my.tern.remote` runs `tern-remote.service` as a lingering user service with `--relay none` and restricts UDP 8376 to `tailscale0`.
 
 ## Git signing and phone approval
 
@@ -57,9 +58,9 @@ The script checks for a clean working tree, fetches both branches, and verifies 
 
 Configure a GitHub Ruleset on `solforged/nix-config` (`main`) that requires signed commits and linear history and blocks force pushes and deletion. Leave required status checks off: signing gives a commit a new ID, so CI has never run on the commit you push.
 
-On `sigil`, `modules/services/auto-update/` runs `nix-config-auto-update` as a root LaunchDaemon every 30 minutes. It fetches `origin/main`, enforces strict fast-forward progression from the last applied revision, verifies `%G? == G` against the Nix-store-pinned `allowed_signers` file (failing closed when empty), and applies `darwin-rebuild switch`.
+On `sigil` and `nineveh`, `modules/services/auto-update/` runs `nix-config-auto-update` as a root LaunchDaemon (macOS) or systemd timer (NixOS) every 30 minutes. It fetches `origin/main`, enforces strict fast-forward progression from the last applied revision, verifies `%G? == G` against the Nix-store-pinned `allowed_signers` file (failing closed when empty), and applies `darwin-rebuild switch` or `nixos-rebuild switch`.
 
-A refused or failed update is only recorded in `/var/log/nix-config-auto-update.log` on `sigil`, and the updater tries again every 30 minutes. If `main` was rewritten after `sigil` applied it, every run refuses until you remove the recorded revision. `tldr fleet-update` has the commands to compare `sigil` with `main` and to recover.
+A refused or failed update is only recorded in `/var/log/nix-config-auto-update.log` on `sigil` and in the journal of `nix-config-auto-update.service` on `nineveh`, and the updater tries again every 30 minutes. If `main` was rewritten after a host applied it, every run refuses until you remove the recorded revision under `/var/db/nix-config-auto-update` or `/var/lib/nix-config-auto-update`. `tldr fleet-update` has the commands to compare `sigil` with `main` and to recover.
 
 ## 1Password `Agents` vault and `fnox`
 

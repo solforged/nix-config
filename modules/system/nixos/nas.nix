@@ -14,7 +14,7 @@ in
 
     host = lib.mkOption {
       type = lib.types.str;
-      example = "codex";
+      example = "nineveh";
       description = "Tailnet hostname or FQDN of the SMB/CIFS NAS server.";
     };
 
@@ -26,7 +26,7 @@ in
 
     mountPoint = lib.mkOption {
       type = lib.types.str;
-      example = "/mnt/codex/data";
+      example = "/mnt/nineveh/data";
       description = "Local directory path where the share is automounted on first access.";
     };
 
@@ -38,7 +38,7 @@ in
 
     credentialsFile = lib.mkOption {
       type = lib.types.str;
-      example = "/etc/nix-config/codex-smb.cred";
+      example = "/etc/nix-config/nineveh-smb.cred";
       description = "Root-owned file (0600) containing SMB credentials (for example, `password=...`).";
     };
 
