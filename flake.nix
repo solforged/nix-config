@@ -41,6 +41,7 @@
       url = "github:solforged/memory-wiki";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
   };
 
   outputs =

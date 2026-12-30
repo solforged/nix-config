@@ -17,8 +17,19 @@ let
   agentDir = ".omp/agent";
   configBase = "${hmCfg.home.homeDirectory}/${agentDir}/config";
 
-  # omp writes commit messages itself through its commit model role.
-  skills = removeAttrs aiCfg.skills [ "commit" ];
+  # omp writes commit messages itself through its commit model role, and gets
+  # /insights as a slash command in commands/insights.md.
+  skills = removeAttrs aiCfg.skills [
+    "commit"
+    "insights"
+  ];
+
+  markdownFiles =
+    dir:
+    lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".md" name) (builtins.readDir dir);
+
+  commandFiles = markdownFiles ./commands;
+  ruleFiles = markdownFiles ./rules;
 
   extensionFiles = [
     "nous-portal.ts"
@@ -100,10 +111,18 @@ in
             source = "${themeDir}/${name}";
           }
         ) themeFiles
-        // {
-          "${agentDir}/rules/python-inline-quote-escape.md".source = ./rules/python-inline-quote-escape.md;
-          "${agentDir}/commands/grill-me.md".source = ./commands/grill-me.md;
-        }
+        // lib.mapAttrs' (
+          name: _type:
+          lib.nameValuePair "${agentDir}/rules/${name}" {
+            source = ./rules + "/${name}";
+          }
+        ) ruleFiles
+        // lib.mapAttrs' (
+          name: _type:
+          lib.nameValuePair "${agentDir}/commands/${name}" {
+            source = ./commands + "/${name}";
+          }
+        ) commandFiles
         // lib.optionalAttrs aiCfg.local.parakeet.enable {
           "${agentDir}/extensions/dictation.ts".source = "${./.}/extensions/dictation.ts";
           "${agentDir}/dictation/draft.mjs".source = ./dictation/draft.mjs;

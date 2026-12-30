@@ -15,7 +15,7 @@ Skip trivial lookups, routine debugging chatter, and formatting churn. Never wri
 Capture substantive non-work discussions (reading, literature, history, philosophy, personal research, health, or finances) and unlogged engineering decisions or reusable concepts:
 
 - Append concise timestamped pointers to the matching `daily/YYYY-MM-DD.md` using the local date and `HH:MM` timestamp from the digest, linking any created or updated pages with relative Markdown paths.
-- Create or update a `status: draft` page immediately whenever a topic has enough standalone synthesis to be worth revisiting.
+- Create or update a `status: draft` page immediately whenever a topic has enough standalone synthesis to be worth revisiting, adding frontmatter `aliases` for recurring acronyms or alternate names. When a transcript defines a brief local acronym, host, or procedure that does not warrant its own page, append a compact entry to `entities/glossary.md` via `memo term add`.
 - Route pages into the five OKF concept directories:
   - `projects/` (`type: project`) for systems, repositories, and builds owned by the user.
   - `concepts/` (`type: concept`) for reusable ideas, frameworks, distinctions, and motifs.

@@ -37,3 +37,8 @@ practises = "practices"
 practising = "practicing"
 programme = "program"
 programmes = "programs"
+# Latin manuscript and paleography terms used in the wiki.
+capitalis = "capitalis"
+criticus = "criticus"
+explicits = "explicits"
+minium = "minium"

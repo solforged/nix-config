@@ -6,7 +6,7 @@ This repository declares four physical machines and one NixOS test VM from a sin
 
 | Host | Platform | Role | Profiles | Notable host settings |
 | --- | --- | --- | --- | --- |
-| `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
+| `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `ai.hermes`, `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
 | `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`monitorScale = 1.25`), Codex CIFS mount, `gaming`, `media`, `kdeconnect` |
 | `aster` | `aarch64-darwin` | Secondary laptop (leaf) | `base`, `workstation`, `personal`, `agents` | `media`; `onePassword.allowFleetSsh = false` and `ssh.fleetAliases = false` |
 | `sigil` | `aarch64-darwin` | Headless Mac Studio (leaf) | `base`, `headless`, `personal`, `agents` | `tailnetSsh.autoPublish = true`, `autoUpdate.enable = true`, `ssh.fleetAliases = false` |
@@ -36,7 +36,7 @@ modules/
 ├── base/         # nixpkgs overlay, Home Manager wiring, nh, theme, fonts
 ├── shell/        # cli (jj, lazygit, tealdeer, navi, hk, uv), git, ssh, zsh
 ├── editors/      # neovim (colocated LazyVim Lua tree)
-├── ai/           # AGENTS.md, hooks, skills, vale, antigravity, claude-code, memory, omp, ovnfs
+├── ai/           # AGENTS.md, hooks, skills, vale, antigravity, claude-code, hermes, memory, omp, ovnfs
 ├── apps/         # ghostty, tern, workstation, media, gaming
 ├── security/     # 1password, secrets (fnox + age-se), sudo, yubikey
 ├── services/     # tailscale, tailnet-ssh, auto-update
@@ -46,6 +46,29 @@ modules/
 ```
 
 Custom options live under `options.my.*`, keeping native configuration files colocated beside each module's `default.nix`. When a tool also writes runtime state to its own config file (such as `fnox`, `omp`, `agy`, `claude-code`, or `tern`), `lib/mkMutableConfig.nix` performs a three-layer merge of Nix defaults, existing host-local settings, and authoritative Nix overrides during Home Manager activation.
+
+## Hermes Agent
+
+Hyperion enables `my.ai.hermes.enable`, `my.ai.hermes.desktop.enable`, and `my.ai.hermes.gateway.enable`. The latter two are optional when the CLI is enabled. After switching, open `/Applications/Nix Apps/Hermes.app` or run `hermes`. Both use the same pinned Hermes version and share `~/.hermes`.
+
+The macOS gateway starts at login and can run scheduled jobs with Desktop closed, but not while the Mac is asleep or you are logged out. `hermes gateway status` shows its status. Do not run `hermes gateway install` on Hyperion; Nix owns the LaunchAgent. If an existing gateway is running before the first switch, quit Desktop and stop that gateway first with `hermes gateway stop`.
+
+The managed gateway keeps web access on loopback and disables the API server and inbound webhooks. It pins secret redaction and denies actions that require approval during unattended runs. These settings are not a sandbox. Model choice, interactive approvals, skills, and jobs remain editable. Disabling the gateway removes the login service and its managed policy; disabling any toggle leaves settings, credentials, and sessions in place.
+
+### Enroll a provider from 1Password
+
+No provider or service account is configured by the switch. Use a dedicated read-only service account with access only to the vault holding Hermes’s provider keys. Store its token as `OP_SERVICE_ACCOUNT_TOKEN` in `~/.hermes/.op.env` (mode `0600`). The token file is plaintext; keep it out of Git and the Nix configuration.
+
+In the following command, substitute the provider’s environment variable and the `op://` reference for its credential:
+
+```sh
+hermes secrets onepassword set PROVIDER_API_KEY 'op://vault/item/field'
+hermes config set secrets.onepassword.enabled true
+hermes secrets onepassword sync
+hermes model
+```
+
+`sync` without `--apply` checks resolution without printing the keys. When the gateway is idle, restart it with `launchctl kickstart -k "gui/$(id -u)/ai.hermes.gateway"` so it picks up the new credentials. Hermes does not cache resolved keys on disk, and the managed config disables 1Password website autofill.
 
 ## Local models in omp
 

@@ -58,13 +58,22 @@ in
           format = "json";
           overridesFiles = [ ./hooks.json ];
           overrides = lib.optionalAttrs aiCfg.memory.enable {
-            memory-wake.SessionStart = [
-              {
-                type = "command";
-                command = "~/.local/bin/nix-config-memory-wake --harness agy";
-                timeout = 10;
-              }
-            ];
+            memory-wake = {
+              SessionStart = [
+                {
+                  type = "command";
+                  command = "~/.local/bin/nix-config-memory-wake --harness agy";
+                  timeout = 10;
+                }
+              ];
+              PreInvocation = [
+                {
+                  type = "command";
+                  command = "~/.local/bin/nix-config-memory-wake --event prompt --harness agy";
+                  timeout = 5;
+                }
+              ];
+            };
           };
           pruneKeys = [
             "memory-wiki"

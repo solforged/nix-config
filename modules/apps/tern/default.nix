@@ -74,14 +74,16 @@ in
           home = {
             packages = lib.optional (host.isNixos && cfg.package != null) cfg.package;
 
-            file = lib.optionalAttrs host.isDarwin (
-              builtins.listToAttrs (
-                map (file: {
-                  name = "Library/Application Support/Tern/themes/${file}";
-                  value.source = "${themeCfg.source}/tern/${file}";
-                }) themeFiles
+            file =
+              lib.optionalAttrs host.isDarwin (
+                builtins.listToAttrs (
+                  map (file: {
+                    name = "Library/Application Support/Tern/themes/${file}";
+                    value.source = "${themeCfg.source}/tern/${file}";
+                  }) themeFiles
+                )
               )
-            );
+;
 
             activation.ternSettings = mkMutableConfig {
               path = "${configDir}/settings.json";

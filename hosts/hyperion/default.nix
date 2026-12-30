@@ -9,6 +9,11 @@
 
   my = {
     ai = {
+      hermes = {
+        enable = true;
+        desktop.enable = true;
+        gateway.enable = true;
+      };
       local = {
         parakeet.enable = true;
         glimmer.enable = true;

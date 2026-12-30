@@ -304,11 +304,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1797765218,
-        "narHash": "sha256-8PgsEoiLdIy7XZ0ET8WMVpYt9OR8FIYdNXTB9omg9kY=",
+        "lastModified": 1797801363,
+        "narHash": "sha256-nAQKDXM22qZdqkR85s1OJLFnn2d/IdQ78Mn8GfF/cHE=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "413e23fe4d8be2d4316dfb80a2049beefc77c26a",
+        "rev": "5b92bc907118ce7bc2fac232ee13d80f041e03aa",
         "type": "github"
       },
       "original": {
@@ -324,11 +324,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797780226,
-        "narHash": "sha256-qSLI+hWe0TSIHzJow+S8Bl13eVlyILcJ3z9ExJb3du0=",
+        "lastModified": 1797802984,
+        "narHash": "sha256-pi3JuIhWd+y2HykBuzjrELiHheEymI7ttq++PKissQ4=",
         "owner": "solforged",
         "repo": "memory-wiki",
-        "rev": "69bb059037704c11c2f675ec92ea89e66acd5c16",
+        "rev": "5059468d1245c5ac366fea3752fb47aeac2d469e",
         "type": "github"
       },
       "original": {

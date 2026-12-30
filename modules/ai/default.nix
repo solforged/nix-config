@@ -21,6 +21,8 @@ in
   imports = [
     ./antigravity
     ./claude-code
+    ./hermes
+    ./insights
     ./local
     ./memory
     ./omp
@@ -85,6 +87,7 @@ in
       my.ai = {
         antigravity.enable = lib.mkDefault true;
         claudeCode.enable = lib.mkDefault true;
+        insights.enable = lib.mkDefault true;
         memory.enable = lib.mkDefault true;
         omp.enable = lib.mkDefault true;
         ovnfs.enable = lib.mkDefault true;
