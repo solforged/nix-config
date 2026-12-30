@@ -9,6 +9,7 @@
 
   my = {
     autoUpdate.enable = true;
+    lanRestoreSsh.enable = true;
     ssh.fleetAliases = false;
     tailnetSsh.autoPublish = true;
   };

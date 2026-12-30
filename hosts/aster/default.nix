@@ -11,6 +11,7 @@
     ai.local.parakeet.enable = true;
     autoUpdate.enable = true;
     darwin.power.alwaysOn = "ac";
+    lanRestoreSsh.enable = true;
     media.enable = true;
     onePassword.allowFleetSsh = false;
     ssh.fleetAliases = false;
