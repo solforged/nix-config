@@ -1,18 +1,63 @@
 {
+  config,
   inputs,
   lib,
   pkgs,
   ...
 }:
+let
+  cfg = config.my.theme;
+in
 {
   options.my.theme = {
-    name = lib.mkOption {
-      type = lib.types.enum [
+    families = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      internal = true;
+      readOnly = true;
+      default = [
         "orrery"
         "solforge"
       ];
+      description = "Theme families that the source tree provides.";
+    };
+
+    name = lib.mkOption {
+      type = lib.types.enum cfg.families;
       default = "orrery";
-      description = "Active Solforge/Orrery theme family shared across themed tool modules.";
+      description = ''
+        Active Solforge/Orrery theme family shared across themed tool modules. Under
+        Solforge Shell it is the one to start with; the style menu can pick another.
+      '';
+    };
+
+    current = lib.mkOption {
+      type = lib.types.str;
+      internal = true;
+      readOnly = true;
+      default = "${config.hm.xdg.stateHome}/desktop-theme";
+      defaultText = lib.literalExpression ''"''${config.hm.xdg.stateHome}/desktop-theme"'';
+      description = "Link to the files in my.theme.apps for the theme in use. NixOS desktops only.";
+    };
+
+    apps = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.functionTo lib.types.lines);
+      internal = true;
+      default = { };
+      description = ''
+        Files to write for every theme, by name. Each is a function of the theme's
+        `family`, `mode`, `slug`, and `palette`.
+      '';
+    };
+
+    onApply = lib.mkOption {
+      type = lib.types.lines;
+      internal = true;
+      default = "";
+      description = ''
+        Shell commands that recolor what is already open or keeps its own settings.
+        They see `$family`, `$mode`, `$slug`, and `$current`; `try` reports a failure
+        and goes on.
+      '';
     };
 
     source = lib.mkOption {

@@ -10,13 +10,60 @@ let
   mono = themeCfg.font.mono;
   workstationEnabled = config.my.nixos.workstation.enable or false;
 
-  dark = builtins.fromTOML (
-    builtins.readFile "${themeCfg.source}/palettes/${themeCfg.name}-dark.toml"
-  );
-  hex = lib.removePrefix "#";
+  # zathurarc setting -> palette color.
+  zathuraColors = {
+    default-bg = "background";
+    default-fg = "foreground";
+    statusbar-bg = "lighter_background";
+    statusbar-fg = "foreground";
+    inputbar-bg = "lighter_background";
+    inputbar-fg = "foreground";
+    notification-bg = "lighter_background";
+    notification-fg = "foreground";
+    notification-error-bg = "red";
+    notification-error-fg = "background";
+    notification-warning-bg = "yellow";
+    notification-warning-fg = "background";
+    highlight-color = "accent";
+    highlight-active-color = "yellow";
+    completion-bg = "lighter_background";
+    completion-fg = "foreground";
+    completion-highlight-bg = "accent";
+    completion-highlight-fg = "background";
+    # Recolor stays off by default (toggle with Ctrl-r) so figures render accurately.
+    recolor-lightcolor = "background";
+    recolor-darkcolor = "foreground";
+  };
 in
 {
   config = lib.mkIf cfg.enable {
+    my.theme = lib.mkIf workstationEnabled {
+      apps = {
+        zathura =
+          { palette, ... }:
+          lib.concatStrings (
+            lib.mapAttrsToList (name: color: "set ${name} \"${palette.${color}}\"\n") zathuraColors
+          );
+        imv =
+          { palette, ... }:
+          ''
+            [options]
+            background = ${lib.removePrefix "#" palette.background}
+          '';
+      };
+      # Either may close while it is being told.
+      onApply = ''
+        for viewer in $(busctl --user --no-legend list | grep -o '^org\.pwmt\.zathura\.[^ ]*' || true); do
+          busctl --user call "$viewer" /org/pwmt/zathura org.pwmt.zathura SourceConfig > /dev/null || true
+        done
+        for viewer in "$XDG_RUNTIME_DIR"/imv-*.sock; do
+          [ -S "$viewer" ] || continue
+          viewer=''${viewer##*/imv-}
+          imv-msg "''${viewer%.sock}" "$(sed -n 's/^background = /background /p' "$current/imv")" || true
+        done
+      '';
+    };
+
     hm = {
       wayland.windowManager.hyprland.extraConfig = lib.mkIf workstationEnabled (
         lib.mkAfter ''
@@ -40,10 +87,7 @@ in
           };
         };
 
-        imv = {
-          enable = true;
-          settings.options.background = hex dark.background;
-        };
+        imv.enable = true;
 
         zathura = {
           enable = true;
@@ -52,29 +96,13 @@ in
             statusbar-home-tilde = true;
             window-title-basename = true;
             font = "${mono.name} ${toString mono.size}";
-            default-bg = dark.background;
-            default-fg = dark.foreground;
-            statusbar-bg = dark.lighter_background;
-            statusbar-fg = dark.foreground;
-            inputbar-bg = dark.lighter_background;
-            inputbar-fg = dark.foreground;
-            notification-bg = dark.lighter_background;
-            notification-fg = dark.foreground;
-            notification-error-bg = dark.red;
-            notification-error-fg = dark.foreground;
-            notification-warning-bg = dark.yellow;
-            notification-warning-fg = dark.background;
-            highlight-color = dark.accent;
-            highlight-active-color = dark.yellow;
-            completion-bg = dark.lighter_background;
-            completion-fg = dark.foreground;
-            completion-highlight-bg = dark.accent;
-            completion-highlight-fg = dark.background;
-            # Recolor stays off by default (toggle with Ctrl-r) so figures render accurately.
-            recolor-lightcolor = dark.background;
-            recolor-darkcolor = dark.foreground;
           };
+          extraConfig = lib.mkIf workstationEnabled "include ${themeCfg.current}/zathura";
         };
+      };
+
+      xdg.configFile."imv/config" = lib.mkIf workstationEnabled {
+        source = config.hm.lib.file.mkOutOfStoreSymlink "${themeCfg.current}/imv";
       };
 
       xdg.mimeApps = {

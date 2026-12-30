@@ -96,6 +96,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # Sessions that are already running keep their colors.
+    my.theme.onApply = lib.mkIf (cfg.package != null) ''
+      if [ "$(${lib.getExe cfg.package} config get theme.dark)" != "$family-dark" ]; then
+        try ${lib.getExe cfg.package} config set theme.dark "$family-dark"
+        try ${lib.getExe cfg.package} config set theme.light "$family-light"
+      fi
+    '';
+
     hm.home = {
       packages = lib.optional (cfg.command != null) cfg.command;
 

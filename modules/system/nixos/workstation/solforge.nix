@@ -11,37 +11,38 @@ let
 
   shell = pkgs.callPackage "${themeCfg.source}/shell/package.nix" { };
 
+  modes = [
+    "dark"
+    "light"
+  ];
+
   wallpapers =
-    mode:
+    family: mode:
     let
-      dir = "${themeCfg.source}/wallpapers/${themeCfg.name}-${mode}";
+      dir = "${themeCfg.source}/wallpapers/${family}-${mode}";
     in
     map (file: "${dir}/${file}") (builtins.attrNames (builtins.readDir dir));
 
   # hyprctl takes the same expressions as hyprland.lua.
   screens = action: "hyprctl dispatch 'hl.dsp.dpms({ action = \"${action}\" })'";
 
-  lockConfig =
-    mode:
-    pkgs.writeText "solforge-lock-${mode}.conf" ''
-      $wallpaper = ${builtins.head (wallpapers mode)}
-      source = ${themeCfg.source}/hyprlock/${themeCfg.name}-${mode}.conf
-    '';
+  lockConfigs = pkgs.linkFarm "solforge-lock" (
+    lib.concatMap (
+      family:
+      map (mode: rec {
+        name = "${family}-${mode}.conf";
+        path = pkgs.writeText name ''
+          $wallpaper = ${builtins.head (wallpapers family mode)}
+          source = ${themeCfg.source}/hyprlock/${name}
+        '';
+      }) modes
+    ) themeCfg.families
+  );
 
-  # For what does not follow the color-scheme preference by itself.
-  applyMode = pkgs.writeShellScript "solforge-mode" ''
-    hyprctl eval "solforge_set_mode(\"$1\")" || failed=1
-    [ "$1" = light ] && gtk=Adwaita || gtk=Adwaita-dark
-    ${lib.getExe pkgs.dconf} write /org/gnome/desktop/interface/gtk-theme "'$gtk'" || failed=1
-    exit "''${failed:-0}"
-  '';
-
-  # Dux wrote 'default' for light. Anything unreadable locks in dark.
+  # Without a theme it can read, it still locks.
   lock = pkgs.writeShellScript "solforge-lock" ''
-    case "$(${lib.getExe pkgs.dconf} read /org/gnome/desktop/interface/color-scheme)" in
-      "'default'" | "'prefer-light'") config=${lockConfig "light"} ;;
-      *) config=${lockConfig "dark"} ;;
-    esac
+    config=${lockConfigs}/$(${pkgs.coreutils}/bin/basename "$(${pkgs.coreutils}/bin/readlink ${lib.escapeShellArg themeCfg.current})").conf
+    [ -f "$config" ] || config=${lockConfigs}/${themeCfg.name}-dark.conf
     exec ${lib.getExe pkgs.hyprlock} --config "$config"
   '';
 
@@ -64,9 +65,9 @@ in
       xdg.configFile."solforge-shell/config.json".text = builtins.toJSON {
         family = themeCfg.name;
         repo = config.my.nh.flake;
-        onMode = [ applyMode ];
+        onTheme = [ "desktop-theme" ];
         lock = lib.splitString " " cfg.lockCommand;
-        wallpapers = lib.genAttrs [ "dark" "light" ] wallpapers;
+        wallpapers = lib.genAttrs themeCfg.families (family: lib.genAttrs modes (wallpapers family));
         declaredScale = if cfg.monitorScale == "auto" then 0 else cfg.monitorScale;
       };
 

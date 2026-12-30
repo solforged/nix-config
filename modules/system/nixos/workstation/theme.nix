@@ -1,4 +1,4 @@
-# Desktop toolkit theming, Brave color policy, fixed Dux theme paths, and Dux Shell config:
+# Desktop toolkit settings, fixed Dux theme paths, and Dux Shell config:
 # settings.json and the plugin flags are Nix-owned, session.json is seeded once. The login
 # screen reads them too, so they are written whichever shell runs.
 {
@@ -15,10 +15,6 @@ let
   sans = themeCfg.font.sans;
   mono = themeCfg.font.mono;
   cursorSize = 24;
-
-  dark = builtins.fromTOML (
-    builtins.readFile "${themeCfg.source}/palettes/${themeCfg.name}-dark.toml"
-  );
 
   # Dux keeps these paths in settings.json and session.json. A store path there
   # dangles after garbage collection and changes with every theme-source bump;
@@ -167,11 +163,6 @@ in
 {
   config = lib.mkIf cfg.enable {
     environment.etc = {
-      "brave/policies/managed/color.json".text = builtins.toJSON {
-        BrowserThemeColor = dark.background;
-        BrowserColorScheme = "device";
-      };
-
       "dux-theme/theme.json".source = "${themeCfg.source}/dux/${themeCfg.name}.json";
       "dux-theme/dark".source = "${themeCfg.source}/wallpapers/${themeCfg.name}-dark";
       "dux-theme/light".source = "${themeCfg.source}/wallpapers/${themeCfg.name}-light";
@@ -180,10 +171,6 @@ in
     hm = {
       home = {
         sessionVariables.HYPRCURSOR_SIZE = cursorSize;
-
-        # GTK 3 ships no theme named Adwaita-dark and draws light Adwaita when a
-        # name is missing, so the shell's dark mode needs this package.
-        packages = [ pkgs.gnome-themes-extra ];
 
         # Adwaita XCursor at 24px without HYPRCURSOR_THEME so Hyprland shares the theme.
         pointerCursor = {
@@ -219,8 +206,8 @@ in
         };
       };
 
-      # No colorScheme or theme: the shell owns light/dark at runtime and writes
-      # color-scheme and gtk-theme in org.gnome.desktop.interface.
+      # No colorScheme or theme: the shell writes color-scheme in
+      # org.gnome.desktop.interface, and desktop-theme.nix writes gtk-theme.
       gtk = {
         enable = true;
         iconTheme = {

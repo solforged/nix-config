@@ -88,11 +88,14 @@ hl.config({
   xwayland = { force_zero_scaling = true },
 })
 
--- Border and groupbar colors for one mode; the only place they are set. The shell
--- calls this on every mode change through
--- `hyprctl eval 'solforge_set_mode("light")'`, so it must stay global.
-function solforge_set_mode(mode)
-  local colors = assert(vars.colors[mode], "solforge_set_mode: unknown mode " .. tostring(mode))
+-- Border and groupbar colors for one theme; the only place they are set. `desktop-theme`
+-- calls this on every change through
+-- `hyprctl eval 'solforge_set_theme("solforge", "light")'`, so it must stay global.
+function solforge_set_theme(family, mode)
+  local colors = assert(
+    (vars.colors[family] or {})[mode],
+    "solforge_set_theme: unknown theme " .. tostring(family) .. " " .. tostring(mode)
+  )
   hl.config({
     general = {
       col = {
@@ -117,19 +120,20 @@ function solforge_set_mode(mode)
   })
 end
 
--- At load, follow the preference that the shell writes: 'prefer-dark' for dark, and
--- 'prefer-light' or 'default' for light. Dark if there is none.
-local function prefers_light()
-  local pipe = io.popen(vars.color_scheme_cmd)
-  if not pipe then
-    return false
+-- At load, the theme that was applied last.
+local function applied_theme()
+  local pipe = io.popen("readlink '" .. vars.theme_link .. "'")
+  if pipe then
+    local family, mode = pipe:read("*a"):match("([^/]+)%-(%a+)%s*$")
+    pipe:close()
+    if family and (vars.colors[family] or {})[mode] then
+      return family, mode
+    end
   end
-  local preference = pipe:read("*a")
-  pipe:close()
-  return preference:find("light") ~= nil or preference:find("default") ~= nil
+  return vars.theme_name, "dark"
 end
 
-solforge_set_mode(prefers_light() and "light" or "dark")
+solforge_set_theme(applied_theme())
 
 -- Crisp Omarchy-style motion curves and animations (speeds in tenths of a second).
 hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })

@@ -11,7 +11,6 @@ let
   themeCfg = config.my.theme;
   mono = themeCfg.font.mono;
 
-  palette = mode: lib.importTOML "${themeCfg.source}/palettes/${themeCfg.name}-${mode}.toml";
   rgb = c: "rgb(${lib.toLower (lib.removePrefix "#" c)})";
 
   # Hyprland 0.57 Lua config parses strings as single colors; gradients need
@@ -61,12 +60,12 @@ let
     ${lib.getExe pkgs.libnotify} -i "$file" "Screenshot saved" "$file"
   '';
 
-  # Border and groupbar colors for one mode; hyprland.lua applies them through
-  # solforge_set_mode().
-  modeColors =
-    mode:
+  # Border and groupbar colors for one theme; hyprland.lua applies them through
+  # solforge_set_theme().
+  themeColors =
+    family: mode:
     let
-      p = palette mode;
+      p = lib.importTOML "${themeCfg.source}/palettes/${family}-${mode}.toml";
     in
     {
       active_border = parseGradient p.hyprland_active_border;
@@ -94,14 +93,18 @@ let
     + lib.generators.toLua { } {
       monitor_scale = cfg.monitorScale;
       enable_gaming = config.my.gaming.enable;
-      colors = {
-        dark = modeColors "dark";
-        light = modeColors "light";
-      };
+      colors = lib.genAttrs themeCfg.families (
+        family:
+        lib.genAttrs [
+          "dark"
+          "light"
+        ] (themeColors family)
+      );
+      theme_name = themeCfg.name;
+      theme_link = themeCfg.current;
       groupbar.font_family = mono.name;
       terminal_cmd = terminalCmd;
       inherit (cfg) shell;
-      color_scheme_cmd = "${lib.getExe pkgs.dconf} read /org/gnome/desktop/interface/color-scheme";
       lock_cmd = cfg.lockCommand;
       screenshot_region_cmd = lib.getExe screenshotRegion;
       screenshot_full_cmd = lib.getExe screenshotFull;

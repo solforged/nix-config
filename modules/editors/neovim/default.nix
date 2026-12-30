@@ -60,6 +60,7 @@ in
         ];
         initLua = ''
           vim.g.my_colorscheme = ${builtins.toJSON themeCfg.name}
+          vim.g.my_theme_link = ${builtins.toJSON themeCfg.current}
         ''
         + builtins.readFile ./init.lua;
       };

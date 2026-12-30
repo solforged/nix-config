@@ -2,7 +2,7 @@ import QtQuick
 import qs.Common
 import qs.Services
 
-// Pushes Dux's light/dark mode to Hyprland and the GTK 3 theme once the session file is read and on every change.
+// Pushes Dux's light/dark mode to the rest of the desktop once the session file is read and on every change.
 Item {
     id: root
 
@@ -23,8 +23,7 @@ Item {
     function apply() {
         if (!ready)
             return;
-        run("solforgeMode.hyprland", ["hyprctl", "eval", `solforge_set_mode("${mode}")`]);
-        run("solforgeMode.gtk", ["dconf", "write", "/org/gnome/desktop/interface/gtk-theme", mode === "light" ? "'Adwaita'" : "'Adwaita-dark'"]);
+        run("solforgeMode.apply", ["desktop-theme", mode]);
     }
 
     onReadyChanged: apply()

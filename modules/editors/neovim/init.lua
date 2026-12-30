@@ -26,7 +26,9 @@ opt.updatetime = 250
 opt.confirm = true
 
 local function apply_colorscheme()
-  local name = vim.g.my_colorscheme or "orrery"
+  -- On a NixOS desktop, a link named after the theme in use, such as solforge-dark.
+  local link = vim.g.my_theme_link and vim.uv.fs_readlink(vim.g.my_theme_link) or ""
+  local name = link:match("([^/]+)%-%a+$") or vim.g.my_colorscheme or "orrery"
   if not pcall(vim.cmd.colorscheme, name) then
     vim.cmd.colorscheme("habamax")
   end

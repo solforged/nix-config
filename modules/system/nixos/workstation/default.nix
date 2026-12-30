@@ -12,6 +12,7 @@ let
 in
 {
   imports = [
+    ./desktop-theme.nix
     ./hyprland.nix
     ./solforge.nix
     ./theme.nix

@@ -16,15 +16,19 @@ let
     else
       "${config.hm.xdg.configHome}/tern";
 
-  defaults = lib.importJSON ./defaults.json;
+  # omp's themes, which Tern reads from ~/.omp/agent/themes. A CSS theme of the
+  # same name in Tern's own folder would hide them.
+  themes = {
+    theme_dark = "${themeCfg.name}-dark";
+    theme_light = "${themeCfg.name}-light";
+  };
+  # On a NixOS desktop the theme can change while it runs, so a switch leaves it alone.
+  desktop = config.my.nixos.workstation.enable or false;
+
+  defaults = lib.importJSON ./defaults.json // lib.optionalAttrs desktop themes;
   overrides =
     lib.importJSON ./settings.json
-    // {
-      # omp's themes, which Tern reads from ~/.omp/agent/themes. A CSS theme of the
-      # same name in Tern's own folder would hide them.
-      theme_dark = "${themeCfg.name}-dark";
-      theme_light = "${themeCfg.name}-light";
-    }
+    // lib.optionalAttrs (!desktop) themes
     // lib.optionalAttrs (cfg.package != null) (lib.importJSON ./managed-settings.json);
 
   ternExe =
@@ -108,6 +112,16 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
+        my.theme.onApply = lib.mkIf desktop ''
+          tern=${lib.escapeShellArg "${configDir}/settings.json"}
+          if [ -f "$tern" ] && themes=$(${lib.getExe pkgs.jq} --arg family "$family" \
+            '.theme_dark = $family + "-dark" | .theme_light = $family + "-light"' "$tern") &&
+            [ "$themes" != "$(${lib.getExe pkgs.jq} . "$tern")" ]; then
+            # In one step, because a quick second switch interrupts this one.
+            printf '%s\n' "$themes" > "$tern.new"
+            mv "$tern.new" "$tern"
+          fi
+        '';
         hm = {
           home = {
             packages = lib.optional (host.isNixos && cfg.package != null) cfg.package;
