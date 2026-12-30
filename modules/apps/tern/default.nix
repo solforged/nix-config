@@ -31,6 +31,53 @@ let
       theme_light = "${themeCfg.name}-light";
     }
     // lib.optionalAttrs (cfg.package != null) (lib.importJSON ./managed-settings.json);
+
+  ternExe =
+    if cfg.package == null then
+      "/Applications/Tern.app/Contents/MacOS/tern"
+    else
+      lib.getExe cfg.package;
+
+  # `tern remote serve` flags shared by the systemd and launchd services.
+  # Without a relay the tailnet is the only way in: skip public address
+  # discovery and ask the router for no port mapping.
+  remoteFlags = [
+    "--relay"
+    (if cfg.remote.relay == null then "none" else cfg.remote.relay)
+  ]
+  ++ lib.optionals (cfg.remote.relay == null) [
+    "--no-stun"
+    "--no-portmap"
+  ];
+
+  remotePort = 8376;
+
+  # macOS has no per-interface firewall, and `--listen` takes one address
+  # while a tailnet host has an IPv4 and an IPv6 one. pf closes the port to
+  # the LAN instead: only loopback and Tailscale's two address ranges get in.
+  remoteFilterRules = pkgs.writeText "tern-remote.pf" ''
+    pass in quick on lo0 proto udp from any to any port ${toString remotePort}
+    pass in quick proto udp from 100.64.0.0/10 to 100.64.0.0/10 port ${toString remotePort}
+    pass in quick proto udp from fd7a:115c:a1e0::/48 to fd7a:115c:a1e0::/48 port ${toString remotePort}
+    block drop in quick proto udp from any to any port ${toString remotePort}
+  '';
+
+  remoteFilterLoader = pkgs.writeShellApplication {
+    name = "nix-config-tern-remote-filter";
+    text = ''
+      # The stock /etc/pf.conf evaluates every child of the "com.apple"
+      # anchor, so the rules load there and the system file stays untouched.
+      if ! out="$(/sbin/pfctl -q -a com.apple/nix-config-tern-remote -f ${remoteFilterRules} 2>&1)"; then
+        printf 'tern-remote-filter: loading the rules failed: %s\n' "$out" >&2
+        exit 1
+      fi
+      info="$(/sbin/pfctl -s info 2>/dev/null || true)"
+      case "$info" in
+        "Status: Enabled"*) ;;
+        *) /sbin/pfctl -q -E ;;
+      esac
+    '';
+  };
 in
 {
   options.my.tern = {
@@ -48,7 +95,7 @@ in
 
     remote = {
       enable = lib.mkEnableOption "declarative Tern remote user service (UDP 8376 over Tailscale)" // {
-        default = host.isNixos;
+        default = true;
       };
 
       relay = lib.mkOption {
@@ -132,6 +179,39 @@ in
         # /Applications/Nix Apps/Tern.app alongside /run/current-system/sw/bin/tern.
         environment.systemPackages = lib.optional (cfg.package != null) cfg.package;
       })
+      (lib.optionalAttrs host.isDarwin (
+        lib.mkIf cfg.remote.enable {
+          # Takes over the agent that `tern remote install --user --start`
+          # writes, under its label, so one service holds UDP 8376 and the app
+          # still finds it. Tern's self-update leaves the file alone.
+          launchd.user.agents.tern-remote.serviceConfig = {
+            Label = "so.stencil.tern.remote";
+            ProgramArguments = [
+              ternExe
+              "remote"
+              "serve"
+              "--user"
+              "--state-dir"
+              configDir
+            ]
+            ++ remoteFlags;
+            KeepAlive = true;
+            RunAtLoad = true;
+            # The user's background session, so it runs without a desktop login.
+            LimitLoadToSessionType = "Background";
+            StandardErrorPath = "${config.hm.home.homeDirectory}/Library/Logs/tern-remote.log";
+          };
+
+          # Other software can flush pf rules or switch pf off, so the loader
+          # runs again every few minutes.
+          launchd.daemons.nix-config-tern-remote-filter.serviceConfig = {
+            ProgramArguments = [ (lib.getExe remoteFilterLoader) ];
+            RunAtLoad = true;
+            StartInterval = 300;
+            StandardErrorPath = "/var/log/nix-config-tern-remote-filter.log";
+          };
+        }
+      ))
       (lib.optionalAttrs host.isNixos (
         lib.mkIf cfg.remote.enable {
           assertions = [
@@ -142,7 +222,7 @@ in
           ];
 
           # Allow Tern remote (Plane 2, e.g. Pixel 11 Pro) over Tailscale UDP 8376.
-          networking.firewall.interfaces.tailscale0.allowedUDPPorts = [ 8376 ];
+          networking.firewall.interfaces.tailscale0.allowedUDPPorts = [ remotePort ];
 
           # Keep the user service running across logout and before graphical login.
           users.users.${host.user}.linger = lib.mkDefault true;
@@ -159,19 +239,12 @@ in
               Type = "exec";
               ExecStart = lib.concatStringsSep " " (
                 [
-                  (lib.getExe cfg.package)
+                  ternExe
                   "remote"
                   "serve"
                   "--user"
-                  "--relay"
-                  (if cfg.remote.relay == null then "none" else cfg.remote.relay)
                 ]
-                # Without a relay the tailnet is the only way in: skip public
-                # address discovery and ask the router for no port mapping.
-                ++ lib.optionals (cfg.remote.relay == null) [
-                  "--no-stun"
-                  "--no-portmap"
-                ]
+                ++ remoteFlags
               );
               Restart = "on-failure";
               RestartSec = 2;
