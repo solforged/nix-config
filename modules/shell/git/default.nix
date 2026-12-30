@@ -9,31 +9,7 @@ let
   cfg = config.my.git;
   identity = config.my.identity;
   opCfg = config.my.onePassword;
-
-  expandHome =
-    path:
-    if lib.hasPrefix "~/" path then
-      "${config.hm.home.homeDirectory}/${lib.removePrefix "~/" path}"
-    else
-      path;
-
-  signingKeyValue =
-    if cfg.signingKey == null || cfg.signingKey == "" then null else expandHome cfg.signingKey;
-
-  useOpSshSign = opCfg.enable && opCfg.sshAgent;
-  opSshSign =
-    if !useOpSshSign then
-      null
-    else if host.isDarwin then
-      "/Applications/1Password.app/Contents/MacOS/op-ssh-sign"
-    else if host.isNixos then
-      lib.getExe' pkgs._1password-gui "op-ssh-sign"
-    else
-      null;
-
-  allowedSigners = identity.gitSigningKeys ++ identity.phoneSigningKeys;
-  hasAllowedSigners = allowedSigners != [ ];
-  allowedSignersPath = "${config.hm.xdg.configHome}/git/allowed_signers";
+  inherit (config.hm.programs.git) signing;
 
   gitSignPkg = pkgs.replaceVarsWith {
     name = "nix-config-git-sign";
@@ -68,7 +44,7 @@ in
       type = lib.types.nullOr lib.types.str;
       default = identity.githubSigningKey;
       defaultText = lib.literalExpression "config.my.identity.githubSigningKey";
-      description = "SSH public key literal or path used to sign Git commits (supports leading ~/ ).";
+      description = "SSH public key literal or path used to sign Git commits.";
     };
   };
 
@@ -79,23 +55,33 @@ in
         pkgs.gitleaks
       ];
 
-      xdg.configFile."git/allowed_signers" = lib.mkIf hasAllowedSigners {
-        text =
-          lib.concatMapStringsSep "\n" (key: ''${identity.gitEmail} namespaces="git" ${key}'') allowedSigners
-          + "\n";
-      };
-
       programs = {
         git = {
           enable = true;
+
+          signing = {
+            format = "ssh";
+            key = cfg.signingKey;
+            # Keep local commits unsigned so AI agents never trip biometric prompts.
+            signByDefault = false;
+            # Always set: Home Manager defaults to a store path for OpenSSH's
+            # ssh-keygen, and this repo never shadows macOS's own OpenSSH.
+            signer =
+              if !(opCfg.enable && opCfg.sshAgent) then
+                "ssh-keygen"
+              else if host.isDarwin then
+                "/Applications/1Password.app/Contents/MacOS/op-ssh-sign"
+              else
+                lib.getExe' config.programs._1password-gui.package "op-ssh-sign";
+            allowedSigners = lib.concatMapStrings (key: ''
+              ${identity.gitEmail} namespaces="git" ${key}
+            '') (identity.gitSigningKeys ++ identity.phoneSigningKeys);
+          };
 
           settings = {
             user = {
               name = identity.gitName;
               email = identity.gitEmail;
-            }
-            // lib.optionalAttrs (signingKeyValue != null) {
-              signingkey = signingKeyValue;
             };
 
             init.defaultBranch = "main";
@@ -140,29 +126,9 @@ in
               enabled = true;
               autoUpdate = true;
             };
-            commit = {
-              verbose = true;
-              # Keep local commits unsigned so AI agents never trip biometric prompts.
-              gpgsign = lib.mkDefault false;
-            };
-            tag = {
-              gpgsign = lib.mkDefault false;
-              sort = "version:refname";
-            };
+            commit.verbose = true;
+            tag.sort = "version:refname";
             branch.sort = "-committerdate";
-
-            gpg = {
-              format = "ssh";
-            }
-            // lib.optionalAttrs (opSshSign != null || hasAllowedSigners) {
-              ssh =
-                lib.optionalAttrs (opSshSign != null) {
-                  program = opSshSign;
-                }
-                // lib.optionalAttrs hasAllowedSigners {
-                  allowedSignersFile = allowedSignersPath;
-                };
-            };
           };
 
           ignores = [
@@ -180,11 +146,33 @@ in
         delta = {
           enable = true;
           enableGitIntegration = true;
+          enableJujutsuIntegration = true;
           options = {
             navigate = true;
             line-numbers = true;
             syntax-theme = "ansi";
           };
+        };
+
+        # Jujutsu itself is enabled by my.cli; its identity and signing follow Git's.
+        jujutsu.settings = {
+          user = {
+            name = identity.gitName;
+            email = identity.gitEmail;
+          };
+          signing = {
+            behavior = "drop";
+            backend = "ssh";
+            key = lib.mkIf (signing.key != null) signing.key;
+            backends.ssh = {
+              program = signing.signer;
+              # Where Home Manager writes programs.git.signing.allowedSigners.
+              allowed-signers = lib.mkIf (
+                signing.allowedSigners != ""
+              ) "${config.hm.xdg.configHome}/git/allowed_signers";
+            };
+          };
+          revsets.git-sign-on-push = lib.mkIf cfg.requireSignedPush "~signed() & mine()";
         };
       };
     };

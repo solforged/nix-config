@@ -498,11 +498,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798506072,
-        "narHash": "sha256-zHurfkPBYRT4GtUr2ychMNJ2PwoN97q59CYxwn3E8tA=",
+        "lastModified": 1798507372,
+        "narHash": "sha256-0zvpb5tUcGDqoy/e5dv8NcPygPOn+vrHL3tpfq1ENIQ=",
         "owner": "solforged",
         "repo": "nota",
-        "rev": "29cfa558a595a67583934ffbb51fd6e38558ffc2",
+        "rev": "25d9705a67e96f91d3eade5565d4460067415120",
         "type": "github"
       },
       "original": {

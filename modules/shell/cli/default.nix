@@ -1,7 +1,6 @@
 {
   config,
   hmLib,
-  host,
   lib,
   mkMutableConfig,
   pkgs,
@@ -9,34 +8,6 @@
 }:
 let
   cfg = config.my.cli;
-  gitCfg = config.my.git;
-  identity = config.my.identity;
-  opCfg = config.my.onePassword;
-
-  expandHome =
-    path:
-    if lib.hasPrefix "~/" path then
-      "${config.hm.home.homeDirectory}/${lib.removePrefix "~/" path}"
-    else
-      path;
-
-  signingKeyValue =
-    if gitCfg.signingKey == null || gitCfg.signingKey == "" then null else expandHome gitCfg.signingKey;
-
-  useOpSshSign = opCfg.enable && opCfg.sshAgent;
-  opSshSign =
-    if !useOpSshSign then
-      null
-    else if host.isDarwin then
-      "/Applications/1Password.app/Contents/MacOS/op-ssh-sign"
-    else if host.isNixos then
-      lib.getExe' pkgs._1password-gui "op-ssh-sign"
-    else
-      null;
-
-  allowedSigners = identity.gitSigningKeys ++ identity.phoneSigningKeys;
-  hasAllowedSigners = allowedSigners != [ ];
-  allowedSignersPath = "${config.hm.xdg.configHome}/git/allowed_signers";
 
   naviCheats = [
     "files-text.cheat"
@@ -138,8 +109,6 @@ in
           };
         };
 
-        delta.enableJujutsuIntegration = lib.mkIf gitCfg.enable true;
-
         eza = {
           enable = true;
           enableZshIntegration = config.my.zsh.enable;
@@ -153,32 +122,7 @@ in
 
         jujutsu = {
           enable = true;
-          settings = {
-            user = {
-              name = identity.gitName;
-              email = identity.gitEmail;
-            };
-            ui.default-command = "log";
-            signing = {
-              behavior = "drop";
-              backend = "ssh";
-            }
-            // lib.optionalAttrs (signingKeyValue != null) {
-              key = signingKeyValue;
-            }
-            // lib.optionalAttrs (opSshSign != null || hasAllowedSigners) {
-              backends.ssh =
-                lib.optionalAttrs (opSshSign != null) {
-                  program = opSshSign;
-                }
-                // lib.optionalAttrs hasAllowedSigners {
-                  allowed-signers = allowedSignersPath;
-                };
-            };
-            revsets = lib.optionalAttrs gitCfg.requireSignedPush {
-              git-sign-on-push = "~signed() & mine()";
-            };
-          };
+          settings.ui.default-command = "log";
         };
 
         lazygit = {

@@ -55,9 +55,11 @@ The script checks for a clean working tree, fetches both branches, and verifies 
 
 ### GitHub Rulesets and `sigil` signed pull
 
-Configure a GitHub Ruleset on `solforged/nix-config` (`main`) requiring signed commits, linear history, non-fast-forward protection, and passing CI checks.
+Configure a GitHub Ruleset on `solforged/nix-config` (`main`) that requires signed commits and linear history and blocks force pushes and deletion. Leave required status checks off: signing gives a commit a new ID, so CI has never run on the commit you push.
 
 On `sigil`, `modules/services/auto-update/` runs `nix-config-auto-update` as a root LaunchDaemon every 30 minutes. It fetches `origin/main`, enforces strict fast-forward progression from the last applied revision, verifies `%G? == G` against the Nix-store-pinned `allowed_signers` file (failing closed when empty), and applies `darwin-rebuild switch`.
+
+A refused or failed update is only recorded in `/var/log/nix-config-auto-update.log` on `sigil`, and the updater tries again every 30 minutes. If `main` was rewritten after `sigil` applied it, every run refuses until you remove the recorded revision. `tldr fleet-update` has the commands to compare `sigil` with `main` and to recover.
 
 ## 1Password `Agents` vault and `fnox`
 

@@ -147,8 +147,8 @@ in
               recursive = true;
             }
           ) aiCfg.skills
-          // lib.optionalAttrs (aiCfg.renderedInstructions != null) {
-            ".claude/CLAUDE.md".source = aiCfg.renderedInstructions;
+          // {
+            ".claude/CLAUDE.md".source = aiCfg.instructions;
           };
 
         activation.claudeCodeSettings = mkMutableConfig {

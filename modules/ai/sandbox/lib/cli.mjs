@@ -104,8 +104,7 @@ const DENIED = [
   join(HOME, ".omp"),
   STATE_DIR,
 ];
-const AGENTS_FULL = process.env.TEMENOS_AGENTS_FULL || "";
-const AGENTS_NOMEM = process.env.TEMENOS_AGENTS_NOMEM || "";
+const AGENTS = process.env.TEMENOS_AGENTS || "";
 const VFKIT_BIN = process.env.TEMENOS_VFKIT_BIN || "vfkit";
 const CH_BIN = process.env.TEMENOS_CH_BIN || "cloud-hypervisor";
 const VIRTIOFSD_BIN = process.env.TEMENOS_VIRTIOFSD_BIN || "virtiofsd";
@@ -423,8 +422,7 @@ function writeSessionConfig(dir, { session, blind, providers, gatewayUrl }) {
       if (!BLIND_EXTENSIONS.includes(name)) rmSync(join(extensions, name), { recursive: true });
     }
   } else {
-    const instructions = memory === "off" ? AGENTS_NOMEM : AGENTS_FULL;
-    if (instructions) copyDereferenced(instructions, join(agentDir, "AGENTS.md"));
+    if (AGENTS) copyDereferenced(AGENTS, join(agentDir, "AGENTS.md"));
     appendFileSync(join(agentDir, "AGENTS.md"), sandboxNote(session));
   }
 

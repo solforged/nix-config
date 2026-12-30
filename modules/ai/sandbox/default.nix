@@ -129,6 +129,7 @@ let
       TEMENOS_GATEWAY_PORT = toString cfg.gatewayPort;
       TEMENOS_DENIED = lib.concatStringsSep ":" deniedPaths;
       TEMENOS_WIKI = aiCfg.memory.dataDir;
+      TEMENOS_AGENTS = "${aiCfg.instructions}";
       TEMENOS_GUEST_IMAGE = builtins.unsafeDiscardStringContext guest.bundle.outPath;
       TEMENOS_GUEST_HOME = builtins.unsafeDiscardStringContext guestHome.outPath;
       TEMENOS_GUEST_FLAKE = "path:${inputs.self}";
@@ -144,12 +145,6 @@ let
     }
     // lib.optionalAttrs (ompPkg != null) {
       TEMENOS_OMP_BIN = lib.getExe ompPkg;
-    }
-    // lib.optionalAttrs (aiCfg.renderedInstructions != null) {
-      TEMENOS_AGENTS_FULL = "${aiCfg.renderedInstructions}";
-    }
-    // lib.optionalAttrs (aiCfg.instructions != null) {
-      TEMENOS_AGENTS_NOMEM = "${aiCfg.instructions}";
     };
 
     # By default Bun runs `preload` scripts from the bunfig.toml in the current directory

@@ -114,9 +114,7 @@ in
           "${agentDir}/extensions/parakeet.ts".source = "${../local}/parakeet.ts";
           "${agentDir}/extensions/cache.mjs".source = ../local/cache.mjs;
         })
-        (lib.mkIf (aiCfg.renderedInstructions != null) {
-          "${agentDir}/AGENTS.md".source = aiCfg.renderedInstructions;
-        })
+        { "${agentDir}/AGENTS.md".source = aiCfg.instructions; }
       ];
 
       activation = {

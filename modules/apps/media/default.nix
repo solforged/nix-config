@@ -11,6 +11,11 @@ let
   beetsConfig = pkgs.replaceVars ./beets.yaml {
     inherit (cfg) beetsDirectory;
   };
+  # beets.yaml does not use autobpm. Left on, it brings in librosa and
+  # scikit-learn, which Macs then build from source.
+  beets = pkgs.python3Packages.toPythonApplication (
+    pkgs.python3Packages.beets.override { pluginOverrides.autobpm.enable = false; }
+  );
 in
 {
   imports = lib.optional host.isDarwin ./darwin.nix ++ lib.optional host.isNixos ./nixos.nix;
@@ -30,7 +35,7 @@ in
     hm = {
       home = {
         packages = [
-          pkgs.beets
+          beets
           pkgs.chromaprint
           pkgs.deno
           pkgs.ffmpeg

@@ -37,3 +37,15 @@
 - Inspect the signed-pull daemon on sigil and check for updates:
 
 `sudo launchctl print system/org.nixos.nix-config-auto-update && sudo nix-config-auto-update --check-only`
+
+- Compare the revision sigil runs with the one on GitHub:
+
+`ssh sigil /run/current-system/sw/bin/darwin-version --configuration-revision; git ls-remote origin main`
+
+- Read why sigil did not update:
+
+`ssh sigil tail -n 20 /var/log/nix-config-auto-update.log`
+
+- Let sigil update again after main was rewritten (signatures are still checked):
+
+`sudo rm /var/db/nix-config-auto-update/last-applied-rev && sudo nix-config-auto-update`

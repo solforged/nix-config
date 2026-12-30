@@ -37,8 +37,8 @@ in
             recursive = true;
           }
         ) aiCfg.skills
-        // lib.optionalAttrs (aiCfg.renderedInstructions != null) {
-          ".gemini/AGENTS.md".source = aiCfg.renderedInstructions;
+        // {
+          ".gemini/AGENTS.md".source = aiCfg.instructions;
         };
 
       activation = {

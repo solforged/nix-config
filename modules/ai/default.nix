@@ -32,30 +32,10 @@ in
     enable = lib.mkEnableOption "shared AI coding agent instructions, skills, hooks, and harnesses";
 
     instructions = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
+      type = lib.types.path;
       default = ./AGENTS.md;
       defaultText = lib.literalExpression "./AGENTS.md";
       description = "Global agent instructions file wired to all enabled harnesses.";
-    };
-
-    extraInstructions = lib.mkOption {
-      type = lib.types.lines;
-      default = "";
-      description = "Additional Markdown sections appended to global agent instructions.";
-    };
-
-    renderedInstructions = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      internal = true;
-      readOnly = true;
-      default =
-        if cfg.instructions == null then
-          null
-        else if cfg.extraInstructions == "" then
-          cfg.instructions
-        else
-          pkgs.writeText "AGENTS.md" (builtins.readFile cfg.instructions + "\n" + cfg.extraInstructions);
-      description = "Composed global agent instructions file consumed by harness modules.";
     };
 
     skills = lib.mkOption {
@@ -98,12 +78,10 @@ in
         packages = [ pkgs.nodejs ];
 
         file = {
+          ".agents/AGENTS.md".source = cfg.instructions;
           ".local/bin/nix-config-diff-budget-stop".source = lib.getExe hooks.diffBudget;
           ".local/bin/nix-config-agent-statusline".source = lib.getExe hooks.statusLine;
           ".local/bin/nix-config-vale-post-edit".source = lib.getExe hooks.valePostEdit;
-        }
-        // lib.optionalAttrs (cfg.renderedInstructions != null) {
-          ".agents/AGENTS.md".source = cfg.renderedInstructions;
         };
       };
     })
