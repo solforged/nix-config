@@ -8,7 +8,7 @@ See [Reading and changing the fleet](./reading.md) (`fleet-doc reading`) for the
 
 | Host | Platform | Role | Profiles | Notable host settings |
 | --- | --- | --- | --- | --- |
-| `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `ai.hermes`, `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
+| `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
 | `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`monitorScale = 1.25`), Codex CIFS mount, `gaming`, `media`, `kdeconnect` |
 | `aster` | `aarch64-darwin` | Secondary laptop (leaf) | `base`, `workstation`, `personal`, `agents` | `media`; `onePassword.allowFleetSsh = false` and `ssh.fleetAliases = false` |
 | `sigil` | `aarch64-darwin` | Headless Mac Studio (leaf) | `base`, `headless`, `personal`, `agents` | `tailnetSsh.autoPublish = true`, `autoUpdate.enable = true`, `ssh.fleetAliases = false` |
@@ -51,7 +51,7 @@ Custom options live under `options.my.*`, keeping native configuration files col
 
 ## Hermes Agent
 
-Hyperion enables `my.ai.hermes.enable`, `my.ai.hermes.desktop.enable`, and `my.ai.hermes.gateway.enable`. The latter two are optional when the CLI is enabled. After switching, open `/Applications/Nix Apps/Hermes.app` or run `hermes`. Both use the same pinned Hermes version and share `~/.hermes`.
+Hermes Agent is currently disabled on all hosts. To enable it on a macOS workstation, set `my.ai.hermes.enable`, `my.ai.hermes.desktop.enable`, and `my.ai.hermes.gateway.enable` in `hosts/<host>/default.nix`. The latter two are optional when the CLI is enabled. After switching, open `/Applications/Nix Apps/Hermes.app` or run `hermes`. Both use the same pinned Hermes version and share `~/.hermes`.
 
 The macOS gateway starts at login and can run scheduled jobs with Desktop closed, but not while the Mac is asleep or you are logged out. `hermes gateway status` shows its status. Do not run `hermes gateway install` on Hyperion; Nix owns the LaunchAgent. If an existing gateway is running before the first switch, quit Desktop and stop that gateway first with `hermes gateway stop`.
 
@@ -143,10 +143,10 @@ After later switches, the running extension loads the new files the next time it
 | --- | --- | --- |
 | `nix-config-fnox` | Prebuilt `jdx/fnox` release tarball (`pkgs/fnox.nix`) | Static musl binaries on Linux; brings `[audit]`, named `age-se` recipients, and MCP `request_secret` |
 | `nix-config-ovnfs` | Prebuilt `stencil-hq/ovnfs` release tarball (`pkgs/ovnfs.nix`) | Copy-on-write checkouts for agent worktrees |
-| `nix-config-tern` | Prebuilt `stencil-hq/tern` release archives (`pkgs/tern.nix`) | Installs `Tern.app` on macOS (`/Applications/Nix Apps`) and `tern` on macOS and Linux |
+| `nix-config-tern` | Prebuilt `stencil-hq/tern` release archives (`pkgs/tern.nix`) | Installs `tern` on NixOS (macOS uses the `stencil-tern` Homebrew cask for self-updates) |
 | `nix-config-vale` | `lib/vale.nix` | Vale wrapped with the repository's `LLMTics` style bundle |
 
-On hosts with `my.ai.sandbox.enable`, Tern also gets the `temenos` plugin. Its palette command **New sandboxed tab** opens a shell inside the sandbox, in the focused tab's directory. When Tern restarts or reopens a closed tab, sandboxed shells and `omp` chats come back with the memory and network access they had.
+On hosts with `my.ai.sandbox.enable`, Tern gets the `temenos` plugin. Its palette command **New sandboxed tab** opens a shell inside the sandbox, in the focused tab's directory. When Tern restarts or reopens a closed tab, sandboxed shells and `omp` chats come back with the memory and network access they had.
 
 Session programs and dotfiles come from `hosts/temenos`; changes reach new sessions after a switch. A session sees only its project until you `/add-dir` another.
 

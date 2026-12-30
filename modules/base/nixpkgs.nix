@@ -17,9 +17,12 @@ in
 }
 // lib.optionalAttrs host.isDarwin {
   determinateNix = {
+    # Use substituters/trusted-public-keys rather than extra-*; determinateNix
+    # renders customSettings alphabetically, so `substituters` would appear
+    # after `extra-substituters` and overwrite it.
     customSettings = {
-      extra-substituters = [ numtideSubstituter ];
-      extra-trusted-public-keys = [ numtidePublicKey ];
+      substituters = [ numtideSubstituter ];
+      trusted-public-keys = [ numtidePublicKey ];
     };
     # Setting determinateNix.registry overrides flake-registry to /etc/nix/registry.json,
     # so pin nixpkgs alongside llm-agents and nix-config for offline CLI lookups.

@@ -54,10 +54,13 @@ let
   ++ lib.optional (aiCfg.memory.enable && aiCfg.memory.tool == "memo") "memory-wake.ts"
   ++ lib.optional aiCfg.sandbox.enable "temenos.ts";
 
+  # Interpolate the source so the file keeps path context: a `+` path drops
+  # context and home-manager flattens each file into a lone store output,
+  # leaving `./glimmer-provider.mts` with no sibling to import.
   extensionLinks = builtins.listToAttrs (
     map (file: {
       name = "${agentDir}/extensions/${file}";
-      value.source = ./extensions + "/${file}";
+      value.source = "${./.}/extensions/${file}";
     }) extensionFiles
   );
 

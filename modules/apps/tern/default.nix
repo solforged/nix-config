@@ -1,7 +1,6 @@
 {
   config,
   host,
-  inputs,
   lib,
   mkMutableConfig,
   pkgs,
@@ -37,10 +36,14 @@ in
   options.my.tern = {
     enable = lib.mkEnableOption "Tern terminal package, configuration, and themes";
 
-    package = lib.mkPackageOption pkgs "Tern" {
-      default = "nix-config-tern";
-      nullable = true;
-      extraDescription = "Set to null for an external installation such as /Applications/Tern.app on macOS.";
+    package = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      default = if host.isDarwin then null else pkgs.nix-config-tern;
+      defaultText = lib.literalExpression "if host.isDarwin then null else pkgs.nix-config-tern";
+      description = ''
+        Tern package to install. Defaults to null on macOS so Homebrew's
+        stencil-tern cask installs /Applications/Tern.app with self-updates.
+      '';
     };
 
     remote = {
@@ -75,6 +78,8 @@ in
                   }) themeFiles
                 )
               )
+              # Tern loads a symlinked package directory and reloads plugins
+              # when the plugins directory changes.
               // lib.optionalAttrs config.my.ai.sandbox.enable {
                 "${configDir}/plugins/temenos".source = ./temenos;
               };
@@ -83,6 +88,10 @@ in
               path = "${configDir}/settings.json";
               format = "json";
               inherit defaults overrides;
+              pruneKeys = lib.optionals (cfg.package == null) [
+                "auto_update"
+                "desktop_integration"
+              ];
               mode = "644";
             };
           };
@@ -111,6 +120,13 @@ in
         };
       }
       (lib.optionalAttrs host.isDarwin {
+        assertions = lib.optional (cfg.package == null) {
+          assertion = config.my.darwin.homebrew.enable;
+          message = "my.tern with package = null on macOS requires my.darwin.homebrew.enable = true.";
+        };
+
+        my.darwin.homebrew.casks = lib.optional (cfg.package == null) "stencil-tern";
+
         # Installing via systemPackages lets nix-darwin sync Tern.app into
         # /Applications/Nix Apps/Tern.app alongside /run/current-system/sw/bin/tern.
         environment.systemPackages = lib.optional (cfg.package != null) cfg.package;

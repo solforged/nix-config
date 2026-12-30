@@ -1,4 +1,4 @@
-# Prebuilt Tern terminal binaries fetched from build.stencil.so's public CDN.
+# Prebuilt Tern terminal binaries fetched from stencil-hq/tern GitHub Releases.
 {
   autoPatchelfHook,
   copyDesktopItems,
@@ -18,25 +18,24 @@
   webkitgtk_4_1,
 }:
 let
-  version = "1.0.0";
-  buildId = "20261220-103148-02e75c1";
+  version = "1.0.6";
 
   sources = {
     aarch64-darwin = {
       asset = "Tern-${version}-macos-arm64.zip";
-      hash = "sha256-naYc+iGiufxj88HQdkcNFV+9expwKnkzAj5RZ0jqllc=";
+      hash = "sha256-gNQnpl3Ase03F6DwQAQ9XaGOQMSpJtWiKFGY8Gt9JIQ=";
     };
     x86_64-darwin = {
       asset = "Tern-${version}-macos-x86_64.zip";
-      hash = "sha256-BXwfavuNDYIQ+GYCqhhEc7pR9tgj0e8up0NYgc6qTtI=";
+      hash = "sha256-yLFO5CgPpahKhEOLv4FI8JGloXMP/MdvJo+SYV3GYso=";
     };
     x86_64-linux = {
       asset = "Tern-${version}-linux-x86_64.tar.gz";
-      hash = "sha256-2TnacVwsRalZentFTJZXa5iWHPOJ9MnLTRVA/LqrlEM=";
+      hash = "sha256-f8yho0RAT8ktccT6MmWPC/2yqGMHGTrukiwvLpYdKvs=";
     };
     aarch64-linux = {
       asset = "Tern-${version}-linux-arm64.tar.gz";
-      hash = "sha256-gb9RYzA08ZKEs+rpwXJnWHyzspj08kaZrczXZTLBgk0=";
+      hash = "sha256-HNh6Zi6EsqPaIFR/8qndx6199c4/DrvV2hl5KvnNhXY=";
     };
   };
 
@@ -49,7 +48,7 @@ stdenvNoCC.mkDerivation (
     inherit version;
 
     src = fetchurl {
-      url = "https://dl.stencil.so/builds/tern/${buildId}/${spec.asset}";
+      url = "https://github.com/stencil-hq/tern/releases/download/v${version}/${spec.asset}";
       inherit (spec) hash;
     };
 

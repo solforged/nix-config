@@ -89,7 +89,7 @@ in
         antigravity.enable = lib.mkDefault true;
         claudeCode.enable = lib.mkDefault true;
         insights.enable = lib.mkDefault true;
-        memory.enable = lib.mkDefault true;
+        memory.enable = lib.mkDefault false;
         omp.enable = lib.mkDefault true;
         ovnfs.enable = lib.mkDefault true;
         sandbox.enable = lib.mkDefault true;
