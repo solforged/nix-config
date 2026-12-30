@@ -24,11 +24,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798599410,
-        "narHash": "sha256-PJBI7D+t9v/pWnOxaw1uYl3TvxSCBLLOWiHG+TsRWD4=",
+        "lastModified": 1798604459,
+        "narHash": "sha256-ASC2Fl8iUZuZeaqS1CQN0ZKTApqZeRwbi7XTu5PCRnw=",
         "owner": "bramble-sh",
         "repo": "bramble",
-        "rev": "b9391346d9c2715a5ce2fdbb1ab017e1111ff1f4",
+        "rev": "805ac7a7b6f10fc166f420cf6f097af2e58e6ff5",
         "type": "github"
       },
       "original": {
@@ -61,11 +61,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798575194,
-        "narHash": "sha256-G1UWZBI3gd6g7gexngSA3WqqNvWUzH1Ftk//cYUY+6M=",
+        "lastModified": 1798603297,
+        "narHash": "sha256-0XXmh3kY2UBLVbbHDPU8UIA3EeuRMTVi13q+9RLNYmA=",
         "owner": "solforged",
         "repo": "bulla",
-        "rev": "a50c1d3e3a889cdf0d10bc47ac01d57dfdcdd310",
+        "rev": "fe9710b405136eeef45fe33d67524e9356beaa75",
         "type": "github"
       },
       "original": {
@@ -344,11 +344,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1798591932,
-        "narHash": "sha256-inRW780cLXf/HKJIc36nohC/+FEbwHvyKMM4xelxG3k=",
+        "lastModified": 1798603979,
+        "narHash": "sha256-uYNxu3HWOX0GzMJNvDzgvmCrnIJzj2/y29p1T5or6q0=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "db0755f1ded9795ba4164ece803a1e8b6e42cc6d",
+        "rev": "d4e4fd67b8c300be9b78c478fc98297132bc0f2f",
         "type": "github"
       },
       "original": {
