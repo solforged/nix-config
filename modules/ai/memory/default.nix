@@ -12,33 +12,10 @@ let
 
   pad2 = n: if n < 10 then "0${toString n}" else toString n;
 
-  obsidianSyncBin = pkgs.writeShellApplication {
-    name = "nix-config-obsidian-sync";
-    runtimeInputs = [
-      cfg.obsidianSync.package
-      pkgs.jq
-    ];
-    text = ''
-      vault=${lib.escapeShellArg cfg.dataDir}
-      if [[ ! -d "$vault" ]] || ! status=$(ob sync-status --path "$vault" --json 2>/dev/null); then
-        exit 0
-      fi
-
-      # JSON and JSONL belong to "unsupported". --file-types replaces the whole list.
-      types=$(jq -er '.fileTypes | if index("unsupported") then "" else . + ["unsupported"] | join(",") end' <<<"$status")
-      if [[ -n "$types" ]]; then
-        ob sync-config --path "$vault" --file-types "$types"
-      fi
-
-      # Sync cross-device vault settings. Community plugins stay local because
-      # their code is platform-specific; workspace layout never syncs via ob.
-      configs="app,appearance,appearance-data,hotkey,core-plugin,core-plugin-data"
-      current=$(jq -r '.configs // [] | join(",")' <<<"$status")
-      if [[ "$current" != "$configs" ]]; then
-        ob sync-config --path "$vault" --configs "$configs"
-      fi
-      exec ob sync --path "$vault" --continuous
-    '';
+  obsidianSyncBin = import ./obsidian-sync.nix {
+    inherit lib pkgs;
+    inherit (cfg.obsidianSync) package;
+    vault = cfg.dataDir;
   };
 
   digestBin = pkgs.writeShellApplication {
