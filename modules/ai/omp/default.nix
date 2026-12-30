@@ -47,11 +47,8 @@ let
     "pty-pager-guard.ts"
     "x-read.ts"
   ]
-  ++ lib.optional (
-    aiCfg.local.glimmer.enable || aiCfg.local.glimmerGguf.enable
-  ) "glimmer-provider.mts"
-  ++ lib.optional aiCfg.local.glimmer.enable "muse-glimmer.ts"
-  ++ lib.optional aiCfg.local.glimmerGguf.enable "llama-glimmer.ts"
+  ++ lib.optional aiCfg.local.glimmer.enable "glimmer-provider.mts"
+  ++ lib.optional aiCfg.local.glimmer.enable "llama-glimmer.ts"
   ++ lib.optional aiCfg.memory.enable "nota.ts"
   ++ lib.optional aiCfg.sandbox.enable "temenos.ts";
 

@@ -149,7 +149,7 @@ function sandboxNote({ native, scope }) {
 
 // The extensions a blind session keeps: they connect models and the terminal, and add nothing
 // to what the agent knows.
-const BLIND_EXTENSIONS = ["llama-glimmer.ts", "muse-glimmer.ts", "nous-portal.ts", "pty-pager-guard.ts", "temenos.ts"];
+const BLIND_EXTENSIONS = ["llama-glimmer.ts", "nous-portal.ts", "pty-pager-guard.ts", "temenos.ts"];
 
 function die(msg, code = 1) {
   console.error(`temenos: ${msg}`);

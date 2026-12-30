@@ -1,4 +1,4 @@
-// Shared by muse-glimmer.ts and llama-glimmer.ts. omp only loads `.ts` and `.js`
+// Shared by llama-glimmer.ts. omp only loads `.ts` and `.js`
 // files as extensions, so `.mts` keeps this helper from being loaded as one.
 import type { ChildProcess } from "node:child_process";
 import { AssistantMessageEventStream, streamSimple } from "@oh-my-pi/pi-ai";

@@ -3,7 +3,7 @@
 
 import { spawn } from "node:child_process";
 import net from "node:net";
-import { homedir, platform } from "node:os";
+import { homedir } from "node:os";
 
 const LOCAL_LLM_ALLOWED_PATHS = new Set([
   "/v1/models",
@@ -13,54 +13,6 @@ const LOCAL_LLM_ALLOWED_PATHS = new Set([
 ]);
 
 const LOCAL_LLM_SPECS = {
-  "muse-inference": {
-    modelId: "glimmer_1_5",
-    startupTimeoutMs: 45_000,
-    buildArgs: (port) => {
-      const args = ["serve", "--host", "127.0.0.1", "--port", String(port), "--context", "500000"];
-      if (platform() === "darwin") args.push("--kv-storage", "q4_gs32_zpf16");
-      return args;
-    },
-    waitReady: (child, port, timeoutMs) =>
-      new Promise((resolve, reject) => {
-        let stderr = "";
-        let settled = false;
-        const finish = (err) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (err) reject(err);
-          else resolve();
-        };
-        const timer = setTimeout(
-          () => finish(new Error("Muse Inference did not finish loading within 45s")),
-          timeoutMs,
-        );
-        child.once("error", finish);
-        child.once("close", () =>
-          finish(
-            new Error(
-              `Muse Inference exited during startup. Check \`models status\` or run \`models pull glimmer\`.\n${stderr.trim()}`,
-            ),
-          ),
-        );
-        child.stderr.setEncoding("utf8");
-        child.stderr.on("data", (chunk) => {
-          stderr = (stderr + chunk).slice(-4096);
-          if (stderr.includes("Application startup complete.")) {
-            finish(null);
-          }
-        });
-      }).then(async () => {
-        const res = await fetch(`http://127.0.0.1:${port}/v1/models`, {
-          signal: AbortSignal.timeout(5_000),
-        });
-        const body = res.ok ? await res.json() : { data: [] };
-        if (!Array.isArray(body.data) || !body.data.some((m) => m.id === "glimmer_1_5")) {
-          throw new Error("Muse Inference is not serving glimmer_1_5. Run `models pull glimmer`.");
-        }
-      }),
-  },
   "llama-glimmer": {
     modelId: "glimmer_1_5_uncensored",
     startupTimeoutMs: 180_000,
@@ -164,9 +116,8 @@ function allocateLoopbackPort() {
   });
 }
 
-export function createLocalLlmManager({ museBin, llamaBin, idleMs = 600_000, staticTargets = {} } = {}) {
+export function createLocalLlmManager({ llamaBin, idleMs = 600_000, staticTargets = {} } = {}) {
   const bins = {
-    "muse-inference": museBin || "",
     "llama-glimmer": llamaBin || "",
   };
   /** @type {Map<string, { child: any, port: number, ready: Promise<{ host: string, port: number }>, active: number, idleTimer: any }>} */

@@ -75,14 +75,14 @@ hermes model
 
 ## Local models in omp
 
-Set `my.ai.local.parakeet.enable` and `my.ai.local.glimmer.enable` independently in `hosts/<host>/default.nix`. Both default to off. `hyperion` (Metal) and `amarna` (CUDA) enable both. `aster` enables only dictation. `sigil` and `vm-linux` enable neither.
+Set `my.ai.local.parakeet.enable` and `my.ai.local.glimmer.enable` independently in `hosts/<host>/default.nix`. Both default to off. `amarna` enables both; `hyperion` and `aster` enable only dictation. `sigil` and `vm-linux` enable neither.
 
-Switching installs the controls, not the weights or Muse runtime. On a connection you want to use for downloads:
+Switching installs the controls, not the weights. On a connection you want to use for downloads:
 
 ```sh
 models status            # offline, including disabled models
 models pull parakeet     # English dictation
-models pull glimmer      # Muse runtime and Glimmer 1.5
+models pull glimmer      # Glimmer 1.5 Uncensored GGUF via llama.cpp
 models pull              # all models enabled on this machine
 models remove glimmer    # asks before removing weights
 ```
@@ -111,11 +111,11 @@ The first switch moves `~/.omp/agent/dictation.json` into the wiki if the destin
 
 ### Chat with Glimmer
 
-Select **Muse Glimmer 1.5** in `/model`. Each session starts its own loopback server on demand and stops it on exit. Concurrent sessions can each use substantial memory. If startup fails, check `models status` and run `models pull glimmer` to prepare the runtime and weights.
+Select **Muse Glimmer 1.5 Uncensored** in `/model`. Each session starts its own loopback server on demand and stops it on exit. Concurrent sessions can each use substantial memory. If startup fails, check `models status` and run `models pull glimmer` to prepare the weights.
 
 The main Glimmer conversation has no automatic cloud retry. Other models keep their normal retry policies. Configured helpers such as titles, summaries, and subagents can still send content to cloud providers. This is not an offline session.
 
-For a session where only Glimmer runs, use `og` (Muse Glimmer 1.5) or `ogu` (the Uncensored GGUF). Each starts its preset — `glimmer` or `glimmer-uncensored` — which points every model role, including `tiny` used for session titles, at the one local model (speech stays on the local Phonon model), sets it as `--model` (a preset alone does not switch the main model), and adds `--net=off`, `--github=off`, `--no-memory`, `--offline`, `--no-judge`, and `--no-spotlight`. In a temenos session the guest has no egress at all: the host bridge still serves the on-device model under `net=off`, and no cloud provider is reachable. `og` requires `my.ai.local.glimmer.enable` (hyperion, amarna); `ogu` requires `my.ai.local.glimmerGguf.enable` (amarna only).
+For a session where only Glimmer runs, use `og`. It starts the `glimmer-uncensored` preset, which points every model role, including `tiny` used for session titles, at `llama-glimmer/glimmer_1_5_uncensored` (speech stays on the local Phonon model), sets it as `--model` (a preset alone does not switch the main model), and adds `--net=off`, `--github=off`, `--no-memory`, `--offline`, `--no-judge`, and `--no-spotlight`. In a temenos session the guest has no egress at all: the host bridge still serves the on-device model under `net=off`, and no cloud provider is reachable. Requires `my.ai.local.glimmer.enable` (amarna only).
 
 ## Keyboard navigation in Brave
 

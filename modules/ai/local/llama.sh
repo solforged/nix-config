@@ -17,11 +17,20 @@ case ${1:-} in
     ready)
         [[ -n "$model" ]]
         ;;
+    pull)
+        exec hf download "$LLAMA_REPO_ID" "$LLAMA_FILE"
+        ;;
+    remove)
+        for candidate in "$snapshots"/*/"$LLAMA_FILE"; do
+            [[ -s "$candidate" ]] && rm -f "$candidate"
+            rmdir -p --ignore-fail-on-non-empty "$(dirname "$candidate")" 2>/dev/null || true
+        done
+        ;;
     serve)
         shift
         if [[ -z "$model" ]]; then
             echo "Muse Glimmer 1.5 Uncensored GGUF is not downloaded." >&2
-            echo "Run: hf download nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF $LLAMA_FILE" >&2
+            echo "Run: models pull glimmer" >&2
             exit 1
         fi
         exec llama-server \
@@ -34,7 +43,7 @@ case ${1:-} in
             "$@"
         ;;
     *)
-        echo 'Usage: nix-config-llama ready | serve [llama-server options...]' >&2
+        echo 'Usage: nix-config-llama ready | pull | remove | serve [llama-server options...]' >&2
         exit 2
         ;;
 esac

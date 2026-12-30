@@ -227,7 +227,6 @@ export async function createTemenosDaemon(options = {}) {
   });
 
   const localLlm = createLocalLlmManager({
-    museBin: options.museBin ?? process.env.TEMENOS_MUSE_BIN,
     llamaBin: options.llamaBin ?? process.env.TEMENOS_LLAMA_BIN,
     idleMs: options.localLlmIdleMs ?? Number(process.env.TEMENOS_LOCAL_LLM_IDLE_MS || "600000"),
     staticTargets: options.localLlmTargets,

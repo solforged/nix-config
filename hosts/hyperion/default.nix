@@ -11,7 +11,6 @@
     ai = {
       local = {
         parakeet.enable = true;
-        glimmer.enable = true;
       };
       # Room for several sessions building at once; idle memory stays with the host.
       sandbox = {

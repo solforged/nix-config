@@ -86,7 +86,6 @@ in
       local = {
         parakeet.enable = true;
         glimmer.enable = true;
-        glimmerGguf.enable = true;
       };
       memory = {
         render.enable = true;

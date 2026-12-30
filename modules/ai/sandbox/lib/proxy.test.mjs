@@ -102,7 +102,7 @@ async function withDaemon(run, extraOptions = {}) {
     gatewayToken: "host-token",
     githubToken: async (access) => ({ ro: "read-token", rw: "write-token" })[access] ?? null,
     secureUpstream: { connect: () => net.connect(upstream.address().port, "127.0.0.1"), ready: "connect" },
-    localLlmTargets: { "muse-inference": { host: "127.0.0.1", port: upstream.address().port } },
+    localLlmTargets: { "llama-glimmer": { host: "127.0.0.1", port: upstream.address().port } },
     resolveHost: async (host) => {
       const known = { "tailnet.example": "100.64.0.9", "github.com": "192.0.2.1", "api.github.com": "192.0.2.1", "downloads.example": "192.0.2.1" };
       return [{ address: known[host] ?? "127.0.0.1", family: 4 }];
@@ -381,13 +381,12 @@ test("net=off still reaches the on-device model, on its own KV session and allow
         `${method} /temenos-local/${path} HTTP/1.1\r\nAuthorization: Bearer guest\r\nsession_id: other\r\nContent-Length: ${body.join("").length}\r\n\r\n`,
         ...body,
       );
-    assert.match(await ask("POST", "muse-inference/v1/chat/completions", "hello"), /upstream ok/);
+    assert.match(await ask("POST", "llama-glimmer/v1/chat/completions", "hello"), /upstream ok/);
     assert.deepEqual(seen, [
       { url: "/v1/chat/completions", auth: undefined, kv: "temenos-sess1-other", body: "hello" },
     ]);
-    assert.match(await ask("GET", "muse-inference/v1/admin"), /^HTTP\/1\.1 403 /);
-    assert.match(await ask("GET", "muse-inference/v1/../v1/models"), /^HTTP\/1\.1 403 /);
-    assert.match(await ask("GET", "llama-glimmer/v1/models"), /^HTTP\/1\.1 404 /);
+    assert.match(await ask("GET", "llama-glimmer/v1/admin"), /^HTTP\/1\.1 403 /);
+    assert.match(await ask("GET", "llama-glimmer/v1/../v1/models"), /^HTTP\/1\.1 403 /);
   }));
 
 test("GitHub gets the host's token for the session's access, and other hosts get none", () =>

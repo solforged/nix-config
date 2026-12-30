@@ -3,10 +3,9 @@ abbr o='omp'
 abbr onm='omp --no-memory'
 abbr onw='omp --net=llm-only'
 abbr oq='omp --no-memory --net=llm-only'
-# Glimmer only: every role in the glimmer preset, guest egress off, no memory or GitHub.
+# Glimmer only: every role in the glimmer-uncensored preset, guest egress off, no memory or GitHub.
 # The host bridge still serves the local model under net=off; only the local model runs.
-abbr og='omp --preset glimmer --model muse-inference/glimmer_1_5 --net=off --github=off --no-memory --offline --no-judge --no-spotlight'
-abbr ogu='omp --preset glimmer-uncensored --model llama-glimmer/glimmer_1_5_uncensored --net=off --github=off --no-memory --offline --no-judge --no-spotlight'
+abbr og='omp --preset glimmer-uncensored --model llama-glimmer/glimmer_1_5_uncensored --net=off --github=off --no-memory --offline --no-judge --no-spotlight'
 abbr oi='omp --isolated'
 abbr omb='omp --blind'
 abbr omc='omp --cow'

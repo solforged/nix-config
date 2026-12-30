@@ -60,10 +60,7 @@ let
     }
   );
 
-  musePkg = lib.optionalAttrs aiCfg.local.glimmer.enable {
-    TEMENOS_MUSE_BIN = lib.getExe (import ../local/muse.nix { inherit pkgs; });
-  };
-  llamaPkg = lib.optionalAttrs aiCfg.local.glimmerGguf.enable {
+  llamaPkg = lib.optionalAttrs aiCfg.local.glimmer.enable {
     TEMENOS_LLAMA_BIN = lib.getExe (import ../local/llama.nix { inherit pkgs; });
   };
 
@@ -83,7 +80,6 @@ let
     // lib.optionalAttrs config.my.bulla.enable {
       TEMENOS_BULLA_SOCK = config.my.bulla._resolvedTemenosSocket;
     }
-    // musePkg
     // llamaPkg;
     text = ''
       exec node ${./lib}/proxy.mjs "$@"
