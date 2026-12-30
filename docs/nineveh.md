@@ -126,6 +126,8 @@ Secret-dependent services stay dormant (`ConditionPathExists`) until their root-
 
 `my.ai.hermes.gateway` runs `hermes gateway run --external-supervisor` inside a dedicated NixOS `microvm.nix` (`cloud-hypervisor`) guest (4 vCPU, 8 GiB RAM with free page reporting). Only `/tank/apps/state/hermes` (ZFS `sanoid` snapshots), `/tank/apps/cache/hermes`, the wiki described below, `/nix/store` (read-only), and a staged read-only secrets directory cross into the guest. Host `nftables` rules drop every new connection from `hermes-vm0` to `nineveh`, RFC 1918 LAN subnets, and the tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), keeping host loopback services (`ntfy-sh:2586`, NAS apps), `/var/lib/bulla`, and `/tank/*` out of reach. Policy routing sends VM internet egress directly out `nineveh`'s WAN gateway, bypassing Mullvad exit nodes so Nous Portal, LLM APIs, and web search avoid exit-IP challenges.
 
+The gateway guest links the official `hermes-mobile-app-connector` plugin into Hermes's plugins directory and enables it in the managed config, so Hermes Mobile notifications and paired device tools work without `hermes plugins install`.
+
 Before connecting clients, add an `autoApprovers` entry and tailnet ACL grant allowing `hyperion`, `amarna`, and `neos` to reach `svc:hermes:443`. Then seed `/etc/nix-config/hermes-op.env` (`0600`), start the VM, and enroll Nous Portal OAuth and 1Password secrets inside the guest via `sudo hermes-vm`:
 
 ```sh

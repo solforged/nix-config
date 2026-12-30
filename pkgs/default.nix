@@ -59,6 +59,7 @@ let
     });
 in
 {
+  hermes-mobile-app-connector = final.callPackage ./hermes-mobile-app-connector { };
   nix-config-fnox = final.callPackage ./fnox.nix { };
   nix-config-ovnfs = final.callPackage ./ovnfs.nix { };
   nix-config-tern = final.callPackage ./tern.nix { };

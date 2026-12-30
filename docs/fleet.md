@@ -56,7 +56,7 @@ Hermes runs in a lean hybrid topology:
 
 - **`nineveh`** hosts the sole always-on gateway (`my.ai.hermes.gateway.enable = true`) inside an isolated NixOS `microvm.nix` (`cloud-hypervisor`) guest and publishes its Webapp and remote API over Tailscale Services at `https://hermes.ostrich-rigel.ts.net`. See [nineveh.md](./nineveh.md#hermes-gateway) for VM isolation, egress routing, and enrollment.
 - **`hyperion` and `amarna`** enable `my.ai.hermes.enable` and `my.ai.hermes.desktop.enable` without a local background gateway daemon. Launch Desktop from `/Applications/Nix Apps/Hermes.app` (macOS), `hermes-desktop` (NixOS, wrapped with `--password-store=gnome-libsecret`), or `CapsLock h`.
-- **`neos`** connects to `https://hermes.ostrich-rigel.ts.net` over Tailscale using the Hermes Android app or a mobile browser.
+- **`neos`** connects to `https://hermes.ostrich-rigel.ts.net` over Tailscale using the Hermes Android app or a mobile browser. The gateway guest installs and enables the official `hermes-mobile-app-connector` plugin for push notifications and paired device access.
 
 Both server and client packages default to trimmed extras (`mcp`, `exa`, `firecrawl`, `parallel-web`, `ddgs`). On workstations, `~/.hermes` is excluded from `temenos` and Claude Code via `modules/ai/sandbox/policy.nix`.
 

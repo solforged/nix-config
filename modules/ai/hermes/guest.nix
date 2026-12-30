@@ -3,6 +3,8 @@
   hermesPkg,
   hostStateVersion,
   mkMutableConfigPy,
+  # Official Hermes Mobile connector plugin for push notifications and paired devices.
+  mobileAppConnector,
   # The nota package and its Hermes plugin, or null for Hermes's built-in memory.
   nota,
   timeZone,
@@ -81,10 +83,11 @@ let
       # managed /etc/hermes/config.yaml overlay applies.
       python3 ${mkMutableConfigPy} yaml ${hermesHome}/config.yaml 600 ${configSpec}
 
+      mkdir -p ${hermesHome}/plugins
+      ln -sfn ${mobileAppConnector} ${hermesHome}/plugins/hermes-mobile-app-connector
       ${
         if nota != null then
           ''
-            mkdir -p ${hermesHome}/plugins
             ln -sfn ${nota.plugin} ${hermesHome}/plugins/nota
             # Nota's rules call the wiki ~/wiki. MEMORY_DIR is what it reads.
             ln -sfnT ${wikiDir} ${hermesHome}/wiki \
@@ -285,6 +288,7 @@ in
           public_url = vm.publicUrl;
         };
         dashboard.trusted_proxies = [ vm.hostAddress ];
+        plugins.enabled = [ "hermes-mobile-app-connector" ];
         platforms = {
           api_server.enabled = false;
           webhook.enabled = false;

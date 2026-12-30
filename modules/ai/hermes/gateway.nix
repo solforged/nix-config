@@ -259,6 +259,7 @@ in
             config = import ./guest.nix {
               inherit vm;
               hermesPkg = cfg.package;
+              mobileAppConnector = pkgs.hermes-mobile-app-connector;
               hostStateVersion = host.stateVersion;
               nota =
                 if gw.nota.enable then
