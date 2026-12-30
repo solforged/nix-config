@@ -82,8 +82,8 @@ in
 
     package = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
-      default = inputs.llm-agents.packages.${host.system}.omp;
-      defaultText = lib.literalExpression "inputs.llm-agents.packages.\${host.system}.omp";
+      default = inputs.omp.packages.${host.system}.omp;
+      defaultText = lib.literalExpression "inputs.omp.packages.\${host.system}.omp";
       description = "omp package to install, or null to use an externally managed omp.";
     };
 

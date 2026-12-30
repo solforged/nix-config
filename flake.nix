@@ -42,6 +42,9 @@
     # Do not override nixpkgs: following our nixpkgs invalidates cache.numtide.com hits.
     llm-agents.url = "github:numtide/llm-agents.nix";
 
+    # Prebuilt upstream release binaries; updates by moving the nix-release branch.
+    omp.url = "github:can1357/oh-my-pi/nix-release";
+
     nota = {
       url = "github:solforged/nota";
       inputs.nixpkgs.follows = "nixpkgs";

@@ -1,29 +1,29 @@
 # Prebuilt release binary for fnox (secrets manager with audit, MCP, and age-se support).
-# nixpkgs currently ships 1.42.1, which predates [audit], named age recipients, and MCP request_secret.
+# nixpkgs ships an older source build; the prebuilt musl binary tracks upstream releases.
 {
   fetchurl,
   lib,
   stdenvNoCC,
 }:
 let
-  version = "1.54.0";
+  version = "1.58.0";
 
   sources = {
     aarch64-darwin = {
       asset = "fnox-aarch64-apple-darwin.tar.gz";
-      hash = "sha256-bBU0aGfkQb8OjKwgg+iXsIwHX0bOn7gWK60wjlOxUh0=";
+      hash = "sha256-TpwSk9bFkBByg5oUdZMlUdd8nGhGAqXJY9P3gaUT370=";
     };
     x86_64-darwin = {
       asset = "fnox-x86_64-apple-darwin.tar.gz";
-      hash = "sha256-O/zuVxZs0ZW0mF7hKEzmP7YVWarC8pYgv6/3zZSHuQM=";
+      hash = "sha256-jZ6vuG2Ayn5GZwSf3MwZ+WW7oTsYlHB+LgmiNcoxli8=";
     };
     x86_64-linux = {
       asset = "fnox-x86_64-unknown-linux-musl.tar.gz";
-      hash = "sha256-pD8udVZtWRy6JAZisaHBZdD1cYPh6H32lkCLXjW48jg=";
+      hash = "sha256-7eVY5cgFjEm0F1vZk4TSAFQ+4iN0ugyKo3bB6n/JL68=";
     };
     aarch64-linux = {
       asset = "fnox-aarch64-unknown-linux-musl.tar.gz";
-      hash = "sha256-+dtNC5dimmc0b6kKY0ImaX/ta/0h4+EJqmkcpa9r51A=";
+      hash = "sha256-/WmI+Gd/jt2pGef4W/DJEmgR42d7yoKtbzO4EnOZ1S0=";
     };
   };
 

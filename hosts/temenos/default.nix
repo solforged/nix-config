@@ -67,7 +67,7 @@
 
     home.packages = [
       inputs.bulla.packages.${host.system}.bulla
-      inputs.llm-agents.packages.${host.system}.omp
+      inputs.omp.packages.${host.system}.omp
       inputs.nota.packages.${host.system}.default
       pkgs.bun
       pkgs.chromium

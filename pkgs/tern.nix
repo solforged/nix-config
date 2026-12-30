@@ -18,24 +18,24 @@
   webkitgtk_4_1,
 }:
 let
-  version = "1.0.6";
+  version = "1.0.7";
 
   sources = {
     aarch64-darwin = {
       asset = "Tern-${version}-macos-arm64.zip";
-      hash = "sha256-gNQnpl3Ase03F6DwQAQ9XaGOQMSpJtWiKFGY8Gt9JIQ=";
+      hash = "sha256-nD3PeN/vEZZrqRGl2kl6DQjQnP2Rx+5zHzub2MHlufk=";
     };
     x86_64-darwin = {
       asset = "Tern-${version}-macos-x86_64.zip";
-      hash = "sha256-yLFO5CgPpahKhEOLv4FI8JGloXMP/MdvJo+SYV3GYso=";
+      hash = "sha256-NHHNDSA6WG0ubCZFJ9czSOy1zLz+t7lf4eMxfHU/nmA=";
     };
     x86_64-linux = {
       asset = "Tern-${version}-linux-x86_64.tar.gz";
-      hash = "sha256-f8yho0RAT8ktccT6MmWPC/2yqGMHGTrukiwvLpYdKvs=";
+      hash = "sha256-t4XbpxiqNQzHwlJhJN1SSoNcj2c1NjuCK/2yW9+jvTI=";
     };
     aarch64-linux = {
       asset = "Tern-${version}-linux-arm64.tar.gz";
-      hash = "sha256-HNh6Zi6EsqPaIFR/8qndx6199c4/DrvV2hl5KvnNhXY=";
+      hash = "sha256-hsw8Rh2Ju+bs6CP+fPaO4SqSBOAYZwJxdE/vA8u+0vE=";
     };
   };
 

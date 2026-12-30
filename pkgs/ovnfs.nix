@@ -5,24 +5,24 @@
   stdenvNoCC,
 }:
 let
-  version = "0.13.2";
+  version = "0.13.6";
 
   sources = {
     aarch64-darwin = {
       asset = "ovnfs_${version}_darwin_arm64.tar.gz";
-      hash = "sha256-S7i6yuyAap33kAT4nHYPvrTpp467ThgphhGiy7Bnq8Q=";
+      hash = "sha256-vAmDrSL72idbXGcoldBmUQLxwYFqFUFJSR1aD2ahDFQ=";
     };
     x86_64-darwin = {
       asset = "ovnfs_${version}_darwin_amd64.tar.gz";
-      hash = "sha256-lfMsWwhioxtoLgCguH+vob1fkrk2y5HAvzSr8Qzl1ww=";
+      hash = "sha256-iUDknxi63b5hgDVZ45WWe8EeDTFnqaukovhQsnW4YmQ=";
     };
     x86_64-linux = {
       asset = "ovnfs_${version}_linux_amd64.tar.gz";
-      hash = "sha256-y9ltk3gipbLFe72jo9NIy8DEl0LOppU3WnoKH6KyzGM=";
+      hash = "sha256-X1gJLPGCBecVJaXL21YuG5htq7qhalvDuGA2mIqrPlg=";
     };
     aarch64-linux = {
       asset = "ovnfs_${version}_linux_arm64.tar.gz";
-      hash = "sha256-GtKsaSjssufFLaw96+KfZtUWdj9I15z91Pk/qMfCbSg=";
+      hash = "sha256-sPIq1XNBfvA2Kcc8bUXiHUIXCZ7K4B4szMU8wRwYOxA=";
     };
   };
 
