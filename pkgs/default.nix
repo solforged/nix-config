@@ -19,11 +19,12 @@ let
       '';
     });
 
-  # Hyprlock 0.9.7 scans continuously until libfprint's thermal guard disables
+  # Hyprlock 0.9.8 scans continuously until libfprint's thermal guard disables
   # the reader, keeps the stale fingerprint proxy after verify-disconnected
   # (crashing on exit, so the lock service restarts over an unlocked session),
   # and does not restart verification on wake. Pause scanning while idle,
-  # recover on input/wake, and reset the proxy unconditionally on exit.
+  # recover on input/wake, and reset the proxy unconditionally on exit. The retry
+  # with backoff covers every claim error, so it replaces 0.9.8's own for a busy reader.
   patchHyprlock =
     pkg:
     pkg.overrideAttrs (old: {
