@@ -1,4 +1,4 @@
-# NixOS Wayland desktop: Hyprland (UWSM), Dux Shell, Dux Greeter, audio, and Bluetooth.
+# NixOS Wayland desktop: Hyprland (UWSM), Solforge or Dux Shell, Dux Greeter, audio, and Bluetooth.
 {
   config,
   hmLib,
@@ -13,11 +13,38 @@ in
 {
   imports = [
     ./hyprland.nix
+    ./solforge.nix
     ./theme.nix
   ];
 
   options.my.nixos.workstation = {
-    enable = lib.mkEnableOption "Hyprland Wayland desktop with Dux Shell and Dux Greeter";
+    enable = lib.mkEnableOption "Hyprland Wayland desktop with a shell and Dux Greeter";
+
+    shell = lib.mkOption {
+      type = lib.types.enum [
+        "dux"
+        "solforge"
+      ];
+      default = "dux";
+      description = ''
+        Which shell runs: it draws the bar, menus, notifications, lock screen, and
+        wallpaper, answers the volume, brightness, and media keys, keeps the clipboard
+        history, and switches between light and dark. The login screen is Dux Greeter
+        either way.
+      '';
+    };
+
+    lockCommand = lib.mkOption {
+      type = lib.types.str;
+      internal = true;
+      readOnly = true;
+      default =
+        if cfg.shell == "solforge" then
+          "systemctl --user start solforge-lock.service"
+        else
+          "dms ipc call lock lock";
+      description = "Command that locks the screen; harmless when it is already locked.";
+    };
 
     monitorScale = lib.mkOption {
       type = lib.types.either (lib.types.enum [ "auto" ]) lib.types.numbers.positive;
@@ -37,7 +64,7 @@ in
 
       # UWSM activates graphical-session.target, which brings up dms.service.
       dux-shell = {
-        enable = true;
+        enable = cfg.shell == "dux";
         systemd = {
           enable = true;
           target = "graphical-session.target";
@@ -78,15 +105,20 @@ in
       # Trash, removable media, and MTP support for Nautilus.
       gvfs.enable = true;
       gnome = {
+        # GIO TLS backend for WebKitGTK web views (Tern, omp browser): without it
+        # HTTPS pages fail with "TLS support is not available".
+        glib-networking.enable = true;
         # Secret Service provider for desktop apps; auto-unlocked by greetd's login PAM stack.
         gnome-keyring.enable = true;
         # The keyring turns this on by default; 1Password is the only SSH agent here.
         gcr-ssh-agent.enable = false;
       };
 
-      # Let the desktop user toggle Tailscale and exit nodes without sudo.
+      # Let the desktop user toggle Tailscale and exit nodes without sudo,
+      # keeping local LAN access reachable while an exit node is active.
       tailscale.extraSetFlags = lib.mkIf (config.my.tailscale.mode == "daemon") [
         "--operator=${host.user}"
+        "--exit-node-allow-lan-access=true"
       ];
     };
 
@@ -105,7 +137,10 @@ in
 
     environment.sessionVariables.NIXOS_OZONE_WL = "1";
 
-    # Expose DDC/CI display I2C buses via udev uaccess for Dux Shell brightness control.
+    # Dux Greeter reads the user's name and picture from it.
+    services.accounts-daemon.enable = true;
+
+    # Expose DDC/CI display I2C buses via udev uaccess, so the shell can set brightness.
     boot.kernelModules = [ "i2c-dev" ];
     services.udev.packages = [ pkgs.ddcutil ];
 
@@ -146,7 +181,7 @@ in
 
         # UWSM sources this before importing the environment into systemd --user
         # and launching Hyprland, so HM session variables, Wayland toolkit hints,
-        # and NVIDIA overrides reach dms.service and graphical apps alike.
+        # and NVIDIA overrides reach the shell and graphical apps alike.
         configFile."uwsm/env".text = ''
           . "${config.hm.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh"
           export QT_QPA_PLATFORM="wayland;xcb"
@@ -160,7 +195,21 @@ in
         '';
       };
 
-      services.hyprpolkitagent.enable = true;
+      services = {
+        hyprpolkitagent.enable = true;
+
+        # Locks before sleep, and holds sleep back until Hyprland confirms the lock.
+        # Under Dux Shell, Dux locks when idle and keeps the D-Bus name that apps use to
+        # hold that off. hypridle then logs a harmless "No rules configured".
+        hypridle = {
+          enable = true;
+          settings.general = {
+            before_sleep_cmd = cfg.lockCommand;
+            inhibit_sleep = 3;
+            ignore_dbus_inhibit = cfg.shell == "dux";
+          };
+        };
+      };
     };
   };
 }

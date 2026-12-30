@@ -25,23 +25,6 @@ let
       };
     }
     {
-      enable = config.my.ghostty.enable;
-      name = "ghostty";
-      key = "T";
-      label = "Ghostty";
-      mac = "Ghostty";
-      linux = {
-        classes = [
-          "com.mitchellh.ghostty"
-          "ghostty"
-        ];
-        exec = [
-          "ghostty"
-          "xdg-terminal-exec"
-        ];
-      };
-    }
-    {
       enable = config.my.workstationApps.enable;
       name = "browser";
       key = "b";

@@ -9,7 +9,7 @@ See [Reading and changing the fleet](./reading.md) (`fleet-doc reading`) for the
 | Host | Platform | Role | Profiles | Notable host settings |
 | --- | --- | --- | --- | --- |
 | `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
-| `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`monitorScale = 1.25`), nineveh CIFS mount, `gaming`, `media`, `kdeconnect` |
+| `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`shell = "solforge"`, `monitorScale = 1.25`), nineveh CIFS mount, `gaming`, `media`, `kdeconnect` |
 | `nineveh` | `x86_64-linux` | Headless NixOS NAS (Minisforum N5 Pro) | `base`, `headless` | `disko.nix`, ZFS data pool `tank`, Samba `data` share, `secureBoot`, `rasdaemon`, `tern`, `autoUpdate.enable = true`, default LTS kernel for ZFS |
 | `aster` | `aarch64-darwin` | Secondary laptop (leaf) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `darwin.power.alwaysOn = "ac"`, `media`; `onePassword.allowFleetSsh = false` and `ssh.fleetAliases = false` |
 | `sigil` | `aarch64-darwin` | Headless Mac Studio (leaf) | `base`, `headless`, `personal`, `agents` | `tailnetSsh.autoPublish = true`, `autoUpdate.enable = true`, `ssh.fleetAliases = false` |
@@ -25,7 +25,7 @@ Each profile sets defaults with `lib.mkDefault` so any host can override individ
 | --- | --- |
 | `profiles/identity.nix` | Imported automatically by `lib/mkSystem.nix`; holds user metadata, Git signing keys, `neos` keys, `Fleet SSH`, and YubiKey registrations |
 | `profiles/base.nix` | Core shell and tooling (`bramble.cli` command-line client, `cli`, `fnox`, `fonts`, `git`, `neovim`, `nh`, `ssh`, `sudo`, `tailnetSsh`, `zsh`) |
-| `profiles/workstation.nix` | Interactive desktop stack (`ghostty`, `tern`, `onePassword` desktop and SSH agent, `periplus`, `tailscale`, `workstationApps`, `yubikey`, plus `darwin.{desktop,dock,homebrew}` on macOS) |
+| `profiles/workstation.nix` | Interactive desktop stack (`tern`, `onePassword` desktop and SSH agent, `periplus`, `tailscale`, `workstationApps`, `yubikey`, plus `darwin.{desktop,dock,homebrew}` on macOS) |
 | `profiles/headless.nix` | Always-on server defaults (`onePassword` CLI only, `tailscale.mode = "daemon"`, macOS always-on power settings) |
 | `profiles/agents.nix` | Coding agent stack (`my.ai.enable`: `omp`, `agy`, `claude-code`, `ovnfs`, `nota`, shared `AGENTS.md`, skills, hooks, Vale post-edit lint, `fnox` MCP) |
 | `profiles/personal.nix` | Personal apps (`workstationApps.personal`) and signed-push enforcement (`git.requireSignedPush`) |
@@ -40,11 +40,11 @@ modules/
 ├── shell/        # cli (jj, lazygit, tealdeer, navi, hk, uv), git, ssh, zsh
 ├── editors/      # Neovim (Home Manager plugins and grammars, native init.lua)
 ├── ai/           # AGENTS.md, hooks, skills, vale, antigravity, claude-code, hermes, memory, omp, ovnfs
-├── apps/         # ghostty, periplus, tern, workstation, media, gaming, summon
+├── apps/         # periplus, tern, workstation, media, gaming, summon
 ├── security/     # 1password, secrets (fnox + age-se), sudo, yubikey
 ├── services/     # tailscale, tailnet-ssh, auto-update
 └── system/
-    ├── darwin/   # base, homebrew, desktop (skhd + CapsLock-F13), dock, headless
+    ├── darwin/   # base, homebrew, desktop (skhd + CapsLock-F13), dock, launchd, power, wallpaper
     └── nixos/    # base, hardening, nas, nvidia, secure-boot, workstation (Hyprland)
 ```
 

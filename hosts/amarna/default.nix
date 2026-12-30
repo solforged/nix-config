@@ -94,10 +94,9 @@ in
       };
       sandbox.ompByDefault = true;
     };
+    theme.name = "solforge";
     autoUpdate.enable = true;
     gaming.enable = true;
-    # 32" 4K monitor at 1.25x Hyprland scale renders 12pt larger than macOS HiDPI.
-    ghostty.fontSize = 10;
     media.enable = true;
     onePassword.allowFleetSsh = true;
     ssh.fleetAliases = true;
@@ -117,6 +116,7 @@ in
       secureBoot.enable = true;
       workstation = {
         enable = true;
+        shell = "solforge";
         # 32" 4K panel: 1.25 gives a 3072x1728 logical desktop.
         monitorScale = 1.25;
       };

@@ -88,8 +88,8 @@ hl.config({
   xwayland = { force_zero_scaling = true },
 })
 
--- Border and groupbar colors for one mode; the only place they are set. The
--- solforgeMode shell plugin calls this on every mode change through
+-- Border and groupbar colors for one mode; the only place they are set. The shell
+-- calls this on every mode change through
 -- `hyprctl eval 'solforge_set_mode("light")'`, so it must stay global.
 function solforge_set_mode(mode)
   local colors = assert(vars.colors[mode], "solforge_set_mode: unknown mode " .. tostring(mode))
@@ -117,22 +117,19 @@ function solforge_set_mode(mode)
   })
 end
 
--- Dux Shell owns the mode and saves it in session.json; follow it at load, dark if unreadable.
-local function session_is_light()
-  local state_home = os.getenv("XDG_STATE_HOME")
-  if not state_home or state_home == "" then
-    state_home = (os.getenv("HOME") or "") .. "/.local/state"
-  end
-  local file = io.open(state_home .. "/dms/session.json", "r")
-  if not file then
+-- At load, follow the preference that the shell writes: 'prefer-dark' for dark, and
+-- 'prefer-light' or 'default' for light. Dark if there is none.
+local function prefers_light()
+  local pipe = io.popen(vars.color_scheme_cmd)
+  if not pipe then
     return false
   end
-  local text = file:read("*a")
-  file:close()
-  return text:find('"isLightMode"%s*:%s*true') ~= nil
+  local preference = pipe:read("*a")
+  pipe:close()
+  return preference:find("light") ~= nil or preference:find("default") ~= nil
 end
 
-solforge_set_mode(session_is_light() and "light" or "dark")
+solforge_set_mode(prefers_light() and "light" or "dark")
 
 -- Crisp Omarchy-style motion curves and animations (speeds in tenths of a second).
 hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })
@@ -229,16 +226,27 @@ hl.on("window.move_to_workspace", function(win, ws)
   end, { timeout = 1, type = "oneshot" })
 end)
 
--- Dux Shell IPC chords (verified against dux-shell 2.2.0 IpcHandlers). None needs a
--- bar button; `control-center toggle` would, so that chord opens the status panel.
-hl.bind(mod .. " + space", hl.dsp.exec_cmd("dms ipc call launcher toggle"), { description = "Launcher" })
-hl.bind(mod .. " + ALT + space", hl.dsp.exec_cmd("dms ipc call widget toggle solforgeStatus"), { description = "Status panel" })
-hl.bind(mod .. " + SHIFT + T", hl.dsp.exec_cmd("dms ipc call theme toggle"), { description = "Toggle light and dark" })
-hl.bind(mod .. " + CTRL + V", hl.dsp.exec_cmd("dms ipc call clipboard toggle"), { description = "Clipboard history" })
-hl.bind(mod .. " + Escape", hl.dsp.exec_cmd("dms ipc call powermenu toggle"), { description = "Power menu" })
-hl.bind(mod .. " + CTRL + L", hl.dsp.exec_cmd("dms ipc call lock lock"), { description = "Lock screen" })
-hl.bind(mod .. " + CTRL + N", hl.dsp.exec_cmd("dms ipc call notifications toggle"), { description = "Notifications" })
-hl.bind(mod .. " + slash", hl.dsp.exec_cmd("dms ipc call hypr toggleBinds"), { description = "Keybinding cheatsheet" })
+-- The dispatcher under Solforge Shell, and Dux Shell's counterpart under Dux.
+local function by_shell(dispatcher, dux_call)
+  if vars.shell == "solforge" then
+    return dispatcher
+  end
+  return hl.dsp.exec_cmd("dms ipc call " .. dux_call)
+end
+
+-- Dux Shell calls verified against dux-shell 2.2.0 IpcHandlers. None needs a bar
+-- button; `control-center toggle` would, so that chord opens the status panel.
+hl.bind(mod .. " + space", by_shell(hl.dsp.global("solforge:menu"), "launcher toggle"), { description = "Launcher" })
+hl.bind(mod .. " + ALT + space", by_shell(hl.dsp.global("solforge:panel"), "widget toggle solforgeStatus"), { description = "Status panel" })
+hl.bind(mod .. " + SHIFT + T", by_shell(hl.dsp.exec_cmd("solforge-shell ipc call theme toggle"), "theme toggle"), { description = "Toggle light and dark" })
+hl.bind(mod .. " + CTRL + V", by_shell(hl.dsp.global("solforge:clipboard"), "clipboard toggle"), { description = "Clipboard history" })
+hl.bind(mod .. " + Escape", by_shell(hl.dsp.global("solforge:power"), "powermenu toggle"), { description = "Power menu" })
+hl.bind(mod .. " + CTRL + L", hl.dsp.exec_cmd(vars.lock_cmd), { description = "Lock screen" })
+hl.bind(mod .. " + CTRL + N", by_shell(hl.dsp.global("solforge:notices"), "notifications toggle"), { description = "Notifications" })
+hl.bind(mod .. " + slash", by_shell(hl.dsp.global("solforge:keys"), "hypr toggleBinds"), { description = "Keyboard shortcuts" })
+if vars.shell == "solforge" then
+  hl.bind(mod .. " + CTRL + T", hl.dsp.global("solforge:tailscale"), { description = "Tailscale and Mullvad" })
+end
 
 -- Universal clipboard (Ctrl+Shift in terminals, Ctrl elsewhere).
 hl.bind(mod .. " + C", clipboard_key("C"), { description = "Copy" })
@@ -314,23 +322,42 @@ end, { description = "Previous window" })
 hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true, description = "Move window" })
 hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true, description = "Resize window" })
 
--- Audio, brightness, and media keys via Dux Shell IPC.
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("dms ipc call audio increment 5"), { locked = true, repeating = true, description = "Volume up" })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("dms ipc call audio decrement 5"), { locked = true, repeating = true, description = "Volume down" })
-hl.bind("ALT + XF86AudioRaiseVolume", hl.dsp.exec_cmd("dms ipc call audio increment 1"), { locked = true, repeating = true, description = "Volume up fine" })
-hl.bind("ALT + XF86AudioLowerVolume", hl.dsp.exec_cmd("dms ipc call audio decrement 1"), { locked = true, repeating = true, description = "Volume down fine" })
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("dms ipc call audio mute"), { locked = true, description = "Toggle mute" })
-hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("dms ipc call audio micmute"), { locked = true, description = "Toggle mic mute" })
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd('dms ipc call brightness increment 5 ""'), { locked = true, repeating = true, description = "Brightness up" })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd('dms ipc call brightness decrement 5 ""'), { locked = true, repeating = true, description = "Brightness down" })
-hl.bind("ALT + XF86MonBrightnessUp", hl.dsp.exec_cmd('dms ipc call brightness increment 1 ""'), { locked = true, repeating = true, description = "Brightness up fine" })
-hl.bind("ALT + XF86MonBrightnessDown", hl.dsp.exec_cmd('dms ipc call brightness decrement 1 ""'), { locked = true, repeating = true, description = "Brightness down fine" })
-hl.bind("CTRL + XF86AudioRaiseVolume", hl.dsp.exec_cmd('dms ipc call brightness increment 5 ""'), { locked = true, repeating = true, description = "Brightness up (knob)" })
-hl.bind("CTRL + XF86AudioLowerVolume", hl.dsp.exec_cmd('dms ipc call brightness decrement 5 ""'), { locked = true, repeating = true, description = "Brightness down (knob)" })
-hl.bind("XF86AudioPlay", hl.dsp.exec_cmd("dms ipc call mpris playPause"), { locked = true, description = "Play / pause" })
-hl.bind("XF86AudioPause", hl.dsp.exec_cmd("dms ipc call mpris playPause"), { locked = true, description = "Play / pause" })
-hl.bind("XF86AudioNext", hl.dsp.exec_cmd("dms ipc call mpris next"), { locked = true, description = "Next track" })
-hl.bind("XF86AudioPrev", hl.dsp.exec_cmd("dms ipc call mpris previous"), { locked = true, description = "Previous track" })
+-- Audio, brightness, and media keys. Volume goes straight to PipeWire, and Solforge
+-- shows what changed. Changing it also unmutes, as it does in Dux.
+local function volume(step)
+  local sign, dux = "+", "increment "
+  if step < 0 then
+    sign, dux = "-", "decrement "
+  end
+  local size = math.abs(step)
+  local set = "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " .. size .. "%" .. sign
+  return by_shell(hl.dsp.exec_cmd(set), "audio " .. dux .. size)
+end
+local function brightness(step)
+  local dux = (step < 0 and "decrement " or "increment ") .. math.abs(step)
+  return by_shell(hl.dsp.exec_cmd("solforge-shell ipc call brightness change " .. step), "brightness " .. dux .. ' ""')
+end
+local function media(call, dux_call)
+  return by_shell(hl.dsp.exec_cmd("solforge-shell ipc call media " .. call), "mpris " .. dux_call)
+end
+local mute = by_shell(hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), "audio mute")
+local mic_mute = by_shell(hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), "audio micmute")
+hl.bind("XF86AudioRaiseVolume", volume(5), { locked = true, repeating = true, description = "Volume up" })
+hl.bind("XF86AudioLowerVolume", volume(-5), { locked = true, repeating = true, description = "Volume down" })
+hl.bind("ALT + XF86AudioRaiseVolume", volume(1), { locked = true, repeating = true, description = "Volume up fine" })
+hl.bind("ALT + XF86AudioLowerVolume", volume(-1), { locked = true, repeating = true, description = "Volume down fine" })
+hl.bind("XF86AudioMute", mute, { locked = true, description = "Toggle mute" })
+hl.bind("XF86AudioMicMute", mic_mute, { locked = true, description = "Toggle mic mute" })
+hl.bind("XF86MonBrightnessUp", brightness(5), { locked = true, repeating = true, description = "Brightness up" })
+hl.bind("XF86MonBrightnessDown", brightness(-5), { locked = true, repeating = true, description = "Brightness down" })
+hl.bind("ALT + XF86MonBrightnessUp", brightness(1), { locked = true, repeating = true, description = "Brightness up fine" })
+hl.bind("ALT + XF86MonBrightnessDown", brightness(-1), { locked = true, repeating = true, description = "Brightness down fine" })
+hl.bind("CTRL + XF86AudioRaiseVolume", brightness(5), { locked = true, repeating = true, description = "Brightness up (knob)" })
+hl.bind("CTRL + XF86AudioLowerVolume", brightness(-5), { locked = true, repeating = true, description = "Brightness down (knob)" })
+hl.bind("XF86AudioPlay", media("toggle", "playPause"), { locked = true, description = "Play / pause" })
+hl.bind("XF86AudioPause", media("toggle", "playPause"), { locked = true, description = "Play / pause" })
+hl.bind("XF86AudioNext", media("next", "next"), { locked = true, description = "Next track" })
+hl.bind("XF86AudioPrev", media("previous", "previous"), { locked = true, description = "Previous track" })
 
 -- Window rules.
 hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, suppress_event = "maximize" })

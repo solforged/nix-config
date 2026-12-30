@@ -1,7 +1,6 @@
 {
   imports = [
     ./gaming
-    ./ghostty
     ./media
     ./periplus
     ./summon

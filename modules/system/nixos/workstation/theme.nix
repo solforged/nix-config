@@ -1,5 +1,6 @@
 # Desktop toolkit theming, Brave color policy, fixed Dux theme paths, and Dux Shell config:
-# settings.json and the plugin flags are Nix-owned, session.json is seeded once.
+# settings.json and the plugin flags are Nix-owned, session.json is seeded once. The login
+# screen reads them too, so they are written whichever shell runs.
 {
   config,
   lib,
@@ -126,6 +127,17 @@ let
     clockFormat = "24h";
     clockDateFormat = "ddd d";
 
+    # Seconds without input. Playing video and Keep Awake hold it off.
+    acLockTimeout = 600;
+    batteryLockTimeout = 600;
+    acMonitorTimeout = 900;
+    batteryMonitorTimeout = 900;
+
+    # Dux's defaults, spelled out because Solforge Shell used to run beside it with
+    # other values, which stay in the file otherwise.
+    osdVolumeEnabled = true;
+    customPowerActionLock = "";
+
     barConfigs = [ dmsBar ];
   }
   // lib.optionalAttrs config.services.fprintd.enable {
@@ -170,7 +182,7 @@ in
         sessionVariables.HYPRCURSOR_SIZE = cursorSize;
 
         # GTK 3 ships no theme named Adwaita-dark and draws light Adwaita when a
-        # name is missing, so solforgeMode's dark theme needs this package.
+        # name is missing, so the shell's dark mode needs this package.
         packages = [ pkgs.gnome-themes-extra ];
 
         # Adwaita XCursor at 24px without HYPRCURSOR_THEME so Hyprland shares the theme.
@@ -207,8 +219,8 @@ in
         };
       };
 
-      # No colorScheme or theme: light/dark is owned at runtime. Dux writes
-      # org.gnome.desktop.interface color-scheme and solforgeMode writes gtk-theme.
+      # No colorScheme or theme: the shell owns light/dark at runtime and writes
+      # color-scheme and gtk-theme in org.gnome.desktop.interface.
       gtk = {
         enable = true;
         iconTheme = {

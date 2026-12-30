@@ -33,7 +33,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Orrery and Solforge themes and backgrounds; data only.
+    # Orrery and Solforge themes, backgrounds, and desktop shell, used as a source tree.
     solforge-theme = {
       url = "github:solforged/solforge-theme";
       flake = false;

@@ -100,6 +100,9 @@ let
       };
       groupbar.font_family = mono.name;
       terminal_cmd = terminalCmd;
+      inherit (cfg) shell;
+      color_scheme_cmd = "${lib.getExe pkgs.dconf} read /org/gnome/desktop/interface/color-scheme";
+      lock_cmd = cfg.lockCommand;
       screenshot_region_cmd = lib.getExe screenshotRegion;
       screenshot_full_cmd = lib.getExe screenshotFull;
       summon_apps = summonApps;

@@ -22,9 +22,6 @@ in
               "/Applications/Tern.app"
           )
         ]
-        ++ lib.optionals (config.my.ghostty.enable && !config.my.tern.enable) [
-          "/Applications/Ghostty.app"
-        ]
         ++ lib.optionals (config.my.workstationApps.enable && config.my.workstationApps.personal) [
           "/Applications/Obsidian.app"
         ]

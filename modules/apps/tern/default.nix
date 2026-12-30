@@ -16,17 +16,12 @@ let
     else
       "${config.hm.xdg.configHome}/tern";
 
-  themeFiles = [
-    "orrery-dark.css"
-    "orrery-light.css"
-    "solforge-dark.css"
-    "solforge-light.css"
-  ];
-
   defaults = lib.importJSON ./defaults.json;
   overrides =
     lib.importJSON ./settings.json
     // {
+      # omp's themes, which Tern reads from ~/.omp/agent/themes. A CSS theme of the
+      # same name in Tern's own folder would hide them.
       theme_dark = "${themeCfg.name}-dark";
       theme_light = "${themeCfg.name}-light";
     }
@@ -117,20 +112,11 @@ in
           home = {
             packages = lib.optional (host.isNixos && cfg.package != null) cfg.package;
 
-            file =
-              lib.optionalAttrs host.isDarwin (
-                builtins.listToAttrs (
-                  map (file: {
-                    name = "Library/Application Support/Tern/themes/${file}";
-                    value.source = "${themeCfg.source}/tern/${file}";
-                  }) themeFiles
-                )
-              )
-              # Tern loads a symlinked package directory and reloads plugins
-              # when the plugins directory changes.
-              // lib.optionalAttrs config.my.ai.sandbox.enable {
-                "${configDir}/plugins/temenos".source = ./temenos;
-              };
+            # Tern loads a symlinked package directory and reloads plugins
+            # when the plugins directory changes.
+            file = lib.optionalAttrs config.my.ai.sandbox.enable {
+              "${configDir}/plugins/temenos".source = ./temenos;
+            };
 
             activation.ternSettings = mkMutableConfig {
               path = "${configDir}/settings.json";
@@ -144,17 +130,9 @@ in
             };
           };
 
-          xdg.configFile = lib.optionalAttrs host.isNixos (
-            {
-              "xdg-terminals.list".source = ./xdg-terminals.list;
-            }
-            // builtins.listToAttrs (
-              map (file: {
-                name = "tern/themes/${file}";
-                value.source = "${themeCfg.source}/tern/${file}";
-              }) themeFiles
-            )
-          );
+          xdg.configFile = lib.optionalAttrs host.isNixos {
+            "xdg-terminals.list".source = ./xdg-terminals.list;
+          };
 
           programs.zsh.profileExtra =
             lib.mkIf (host.isDarwin && cfg.package == null && config.my.zsh.enable)

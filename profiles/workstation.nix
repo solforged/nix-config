@@ -8,7 +8,6 @@
   my = {
     bramble.enable = lib.mkDefault true;
     bulla.hardwareAgent.enable = lib.mkDefault true;
-    ghostty.enable = lib.mkDefault true;
     onePassword = {
       enable = lib.mkDefault true;
       desktop = lib.mkDefault true;
