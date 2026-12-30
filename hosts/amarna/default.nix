@@ -92,6 +92,7 @@ in
         render.enable = true;
         compile.enable = true;
       };
+      sandbox.ompByDefault = true;
     };
     autoUpdate.enable = true;
     gaming.enable = true;

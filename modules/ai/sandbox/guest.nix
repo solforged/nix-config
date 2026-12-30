@@ -174,7 +174,9 @@ let
               mountPoint = "/nix/.rw-store";
               image = "nix-rw.img";
               label = "nix-rw";
-              size = if hostIsDarwin then 16384 else 4096;
+              # The session home alone is ~4 GiB, and Nix keeps 3 GiB free before
+              # collecting; the writable layer needs room on Linux too.
+              size = 16384;
             }
             {
               mountPoint = "/cache";
@@ -184,8 +186,9 @@ let
             }
           ];
         };
-        # The host enlarges this disk's file when its size above goes up.
+        # The host enlarges these disks' files when their sizes above go up.
         fileSystems."/cache".autoResize = true;
+        fileSystems."/nix/.rw-store".autoResize = true;
 
         boot = {
           # Nix's records live beside the store paths they describe, so that both outlast a

@@ -24,7 +24,7 @@ Each profile sets defaults with `lib.mkDefault` so any host can override individ
 | Profile | Purpose |
 | --- | --- |
 | `profiles/identity.nix` | Imported automatically by `lib/mkSystem.nix`; holds user metadata, Git signing keys, `neos` keys, `Fleet SSH`, and YubiKey registrations |
-| `profiles/base.nix` | Core shell and tooling (`cli`, `fnox`, `fonts`, `git`, `neovim`, `nh`, `ssh`, `sudo`, `tailnetSsh`, `zsh`) |
+| `profiles/base.nix` | Core shell and tooling (`bramble.cli` command-line client, `cli`, `fnox`, `fonts`, `git`, `neovim`, `nh`, `ssh`, `sudo`, `tailnetSsh`, `zsh`) |
 | `profiles/workstation.nix` | Interactive desktop stack (`ghostty`, `tern`, `onePassword` desktop and SSH agent, `periplus`, `tailscale`, `workstationApps`, `yubikey`, plus `darwin.{desktop,dock,homebrew}` on macOS) |
 | `profiles/headless.nix` | Always-on server defaults (`onePassword` CLI only, `tailscale.mode = "daemon"`, macOS always-on power settings) |
 | `profiles/agents.nix` | Coding agent stack (`my.ai.enable`: `omp`, `agy`, `claude-code`, `ovnfs`, `nota`, shared `AGENTS.md`, skills, hooks, Vale post-edit lint, `fnox` MCP) |
@@ -142,6 +142,7 @@ After later switches, the running extension loads the new files the next time it
 
 | Package | Source | Notes |
 | --- | --- | --- |
+| `nix-config-bramble-cli` | Prebuilt `bramble-sh/bramble` CLI release tarball (`pkgs/bramble-cli.nix`) | Installs the `bramble` terminal client on every host except `temenos` |
 | `nix-config-fnox` | Prebuilt `jdx/fnox` release tarball (`pkgs/fnox.nix`) | Static musl binaries on Linux; brings `[audit]`, named `age-se` recipients, and MCP `request_secret` |
 | `nix-config-ovnfs` | Prebuilt `stencil-hq/ovnfs` release tarball (`pkgs/ovnfs.nix`) | Copy-on-write checkouts for agent worktrees |
 | `nix-config-tern` | Prebuilt `stencil-hq/tern` release archives (`pkgs/tern.nix`) | Installs `tern` on NixOS (macOS uses the `stencil-tern` Homebrew cask for self-updates) |

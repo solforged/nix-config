@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -488,4 +488,115 @@ test("the bulla bridge forwards only authenticated sessions to the host sandbox 
     mockBulla.close();
     rmSync(bullaDir, { recursive: true, force: true });
   }
+});
+
+async function freePort() {
+  const srv = net.createServer();
+  await new Promise((resolve, reject) => srv.listen(0, "127.0.0.1", resolve).on("error", reject));
+  const { port } = srv.address();
+  await new Promise((resolve) => srv.close(resolve));
+  return port;
+}
+
+test("temenos-daemon starts omp auth-broker and auth-gateway on demand and stops them when idle", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tmns-gw-"));
+  const [brokerPort, gatewayPort] = await Promise.all([freePort(), freePort()]);
+  const tokenPath = join(dir, "auth-gateway.token");
+  const fakeOmp = join(dir, "fake-omp");
+  writeFileSync(
+    fakeOmp,
+    `#!${process.execPath}
+const fs = require("node:fs");
+const http = require("node:http");
+const [sub, , bindFlag] = process.argv.slice(2);
+const port = Number(bindFlag.split(":").pop());
+const server = http.createServer((req, res) => {
+  res.end(sub + ":" + req.headers.authorization);
+});
+server.listen(port, "127.0.0.1", () => {
+  if (sub === "auth-gateway") fs.writeFileSync(${JSON.stringify(tokenPath)}, "managed-token\\n");
+});
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
+`,
+  );
+  chmodSync(fakeOmp, 0o755);
+
+  const daemon = await createTemenosDaemon({
+    runDir: join(dir, "r"),
+    logDir: join(dir, "logs"),
+    ompBin: fakeOmp,
+    brokerPort,
+    gatewayPort,
+    gatewayTokenPath: tokenPath,
+    gatewayIdleMs: 150,
+  });
+  try {
+    assert.deepEqual(daemon.authGateway.status(), { brokerPid: null, gatewayPid: null });
+
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    const first = await wrapper.call({ op: "ensure-gateway" });
+    assert.equal(first.ok, true);
+    assert.ok(first.brokerPid > 0 && first.gatewayPid > 0);
+
+    // Attaching a session cancels idle shutdown and reuses the same children.
+    await wrapper.call({ ...ATTACH, net: "llm-only" });
+    await new Promise((r) => setTimeout(r, 250));
+    assert.deepEqual(daemon.authGateway.status(), {
+      brokerPid: first.brokerPid,
+      gatewayPid: first.gatewayPid,
+    });
+
+    const reply = await exchange(
+      daemon.paths.gateway,
+      SESSION,
+      "GET /v1/models HTTP/1.1\r\nHost: x\r\n\r\n",
+    );
+    assert.match(reply, /auth-gateway:Bearer managed-token/);
+
+    // Detaching the last session triggers idle shutdown of both managed children.
+    await wrapper.close();
+    assert.ok(await freed(gatewayPort));
+    assert.ok(await freed(brokerPort));
+    assert.deepEqual(daemon.authGateway.status(), { brokerPid: null, gatewayPid: null });
+  } finally {
+    await daemon.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("prepare op runs the configured prepare binary asynchronously and logs output", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tmns-prep-"));
+  const marker = join(dir, "prepared.txt");
+  const fakePrepare = join(dir, "fake-temenos");
+  writeFileSync(
+    fakePrepare,
+    `#!/bin/sh
+printf 'args=%s\\n' "$*"
+printf 'done:%s\\n' "$*" > ${JSON.stringify(marker)}
+`,
+  );
+  chmodSync(fakePrepare, 0o755);
+
+  await withDaemon(
+    async ({ daemon }) => {
+      const host = await openLines(daemon.paths.hostCtl);
+      const res = await host.call({ op: "prepare" });
+      assert.equal(res.ok, true);
+      assert.equal(res.started, true);
+      assert.ok(res.pid > 0);
+      for (let i = 0; i < 50; i++) {
+        try {
+          if (readFileSync(marker, "utf8").trim() === "done:prepare") break;
+        } catch {
+          // Still running.
+        }
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      assert.equal(readFileSync(marker, "utf8").trim(), "done:prepare");
+      assert.match(readFileSync(join(dir, "logs", "temenos-prepare.log"), "utf8"), /args=prepare/);
+      await host.close();
+    },
+    { logDir: join(dir, "logs"), prepareBin: fakePrepare },
+  );
+  rmSync(dir, { recursive: true, force: true });
 });

@@ -20,7 +20,7 @@ A Go tailnet hub on `nineveh` (`my.bullaHub`) seals two domain-separated Ed25519
 
 ### Plane 4: Agent secrets (`fnox`) and human passwords (Bramble)
 
-Shared agent secrets in `fnox` use multi-recipient `age` encrypted to every host's hardware plugin (`age-plugin-se` on macOS, `age-plugin-tpm` on NixOS) plus both YubiKey PIV Slot 82 recovery keys. Interactive human passwords, TOTP, and passkeys move to Bramble (`my.bramble`), syncing peer-to-peer through a tailnet-only `bramble-relay` on `nineveh` with encrypted `.bramble` snapshots backed up over WebDAV to `nineveh`.
+Shared agent secrets in `fnox` use multi-recipient `age` encrypted to every host's hardware plugin (`age-plugin-se` on macOS, `age-plugin-tpm` on NixOS) plus both YubiKey PIV Slot 82 recovery keys. Interactive human passwords, TOTP, and passkeys move to Bramble (`my.bramble`), syncing peer-to-peer through a tailnet-only `bramble-relay` on `nineveh` with encrypted `.bramble` snapshots backed up over WebDAV to `nineveh`. The `bramble` command-line client (`my.bramble.cli`) is installed on every host except `temenos`; the desktop app (`my.bramble`) is workstation-only.
 
 | Host | Role | Outbound TCP 22 | Tern remote | GitHub transport | Signing and remote `sudo` |
 | --- | --- | --- | --- | --- | --- |

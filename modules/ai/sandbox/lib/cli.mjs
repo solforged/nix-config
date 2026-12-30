@@ -117,7 +117,6 @@ const DAEMON_BIN = process.env.TEMENOS_DAEMON_BIN || "temenos-daemon";
 const NONO_BIN = process.env.TEMENOS_NONO_BIN || "nono";
 const NONO_PROFILE = process.env.TEMENOS_NONO_PROFILE || "";
 const OMP_BIN = process.env.TEMENOS_OMP_BIN || "omp";
-const BROKER_PORT = Number(process.env.TEMENOS_BROKER_PORT || "8765");
 const GATEWAY_PORT = Number(process.env.TEMENOS_GATEWAY_PORT || "8766");
 const VM_VCPU = Number(process.env.TEMENOS_VCPU || "0");
 const VM_MEM = Number(process.env.TEMENOS_MEM || "0");
@@ -338,19 +337,11 @@ async function isPortOpen(port) {
 }
 
 // The gateway holds the credentials (through the broker) and makes the provider calls,
-// so the guest only ever names a model. Returns the providers it can serve.
+// so the guest only ever names a model. temenos-daemon supervises both on demand.
 async function ensureGateway() {
-  if (!(await isPortOpen(BROKER_PORT))) {
-    spawnHelper("broker", OMP_BIN, ["auth-broker", "serve", `--bind=127.0.0.1:${BROKER_PORT}`]);
-    await waitUntil(() => isPortOpen(BROKER_PORT), 6000);
-  }
-  if (!(await isPortOpen(GATEWAY_PORT))) {
-    spawnHelper("gateway", OMP_BIN, ["auth-gateway", "serve", `--bind=127.0.0.1:${GATEWAY_PORT}`], {
-      OMP_AUTH_BROKER_URL: `http://127.0.0.1:${BROKER_PORT}`,
-    });
-    await waitUntil(() => isPortOpen(GATEWAY_PORT), 10000);
-  }
   try {
+    const ready = await rpcHostCtl({ op: "ensure-gateway" });
+    if (!ready.ok) throw new Error(ready.error || "failed to start host omp auth-gateway");
     const token = readFileSync(join(HOME, ".omp", "auth-gateway.token"), "utf8").trim();
     const res = await fetch(`http://127.0.0.1:${GATEWAY_PORT}/v1/models`, {
       headers: { authorization: `Bearer ${token}` },
@@ -879,7 +870,7 @@ async function bootWarmVm(dir, privKey) {
   const [nixDisk, cacheDisk] = DISKS.map((name) => join(dir, name));
   const last = warmVmDirs().find((other) => other !== dir);
   if (last && !existsSync(cacheDisk)) await inheritDisks(last, dir, privKey);
-  ensureExt4Disk(nixDisk, "nix-rw", IS_DARWIN ? 16384 : 4096);
+  ensureExt4Disk(nixDisk, "nix-rw", 16384);
   ensureExt4Disk(cacheDisk, "temenos-cache", 131072);
   linkDaemonSockets(dir);
   for (const shared of [PORTAL_DIR, PRIVATE_SESSIONS_DIR, HOST_SESSIONS_DIR]) {
@@ -932,7 +923,8 @@ function ensureHost(kind, sessionId) {
   return withHostLock(async () => {
     const privKey = ensureSshKey();
     ensureNixToken(CONFIG_DIR);
-    const [providers] = await Promise.all([ensureGateway(), ensureDaemon()]);
+    await ensureDaemon();
+    const providers = await ensureGateway();
     if (kind === "native") return { providers };
     if (kind === "isolated") return { manifest: ensureGuestImage(), privKey, providers };
 

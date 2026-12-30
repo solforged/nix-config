@@ -47,6 +47,7 @@ let
     });
 in
 {
+  nix-config-bramble-cli = final.callPackage ./bramble-cli.nix { };
   nix-config-fnox = final.callPackage ./fnox.nix { };
   nix-config-ovnfs = final.callPackage ./ovnfs.nix { };
   nix-config-tern = final.callPackage ./tern.nix { };

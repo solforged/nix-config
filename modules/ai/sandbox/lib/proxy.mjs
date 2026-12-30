@@ -18,12 +18,14 @@
 // An update restarts this daemon while sessions in older VMs go on, so it has to keep
 // understanding the guest code of the last few versions.
 
+import { spawn } from "node:child_process";
 import dns from "node:dns/promises";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import tls from "node:tls";
+import { createAuthGatewayManager } from "./auth-gateway.mjs";
 import { githubAuthorization, hostGithubToken, isGithub } from "./github.mjs";
 import { createLocalLlmManager, parseLocalLlmRoute } from "./local-llm.mjs";
 import { createPortSharer } from "./ports.mjs";
@@ -188,11 +190,15 @@ export async function createTemenosDaemon(options = {}) {
     options.runDir ||
     process.env.TEMENOS_RUN_DIR ||
     join(homedir(), ".local", "state", "temenos", "r");
+  const brokerPort = Number(options.brokerPort || process.env.TEMENOS_BROKER_PORT || "8765");
   const gatewayPort = Number(options.gatewayPort || process.env.TEMENOS_GATEWAY_PORT || "8766");
   const gatewayTokenPath =
     options.gatewayTokenPath ||
     process.env.TEMENOS_GATEWAY_TOKEN_PATH ||
     join(homedir(), ".omp", "auth-gateway.token");
+  const logDir = options.logDir ?? process.env.TEMENOS_LOG_DIR ?? join(homedir(), ".local", "state");
+  const prepareBin = options.prepareBin ?? process.env.TEMENOS_PREPARE_BIN ?? "";
+  const prepareArgs = options.prepareArgs ?? ["prepare"];
   const resolveHost =
     options.resolveHost ||
     (async (host) => {
@@ -204,10 +210,21 @@ export async function createTemenosDaemon(options = {}) {
   const secureUpstream = options.secureUpstream || { connect: tls.connect, ready: "secureConnect" };
   // Sharing one of these while its service is down would hand a session its clients.
   const portSharer = createPortSharer({
-    reserved: [gatewayPort, Number(process.env.TEMENOS_BROKER_PORT || "8765")],
+    reserved: [gatewayPort, brokerPort],
   });
 
   const bullaSock = options.bullaSock ?? process.env.TEMENOS_BULLA_SOCK ?? "";
+
+  const authGateway = createAuthGatewayManager({
+    ompBin: options.ompBin ?? process.env.TEMENOS_OMP_BIN ?? "",
+    brokerPort,
+    gatewayPort,
+    gatewayTokenPath: options.gatewayToken !== undefined ? "" : gatewayTokenPath,
+    logDir,
+    idleMs: options.gatewayIdleMs ?? Number(process.env.TEMENOS_GATEWAY_IDLE_MS || "600000"),
+    brokerTimeoutMs: options.brokerTimeoutMs,
+    gatewayTimeoutMs: options.gatewayTimeoutMs,
+  });
 
   const localLlm = createLocalLlmManager({
     museBin: options.museBin ?? process.env.TEMENOS_MUSE_BIN,
@@ -215,6 +232,55 @@ export async function createTemenosDaemon(options = {}) {
     idleMs: options.localLlmIdleMs ?? Number(process.env.TEMENOS_LOCAL_LLM_IDLE_MS || "600000"),
     staticTargets: options.localLlmTargets,
   });
+
+  let prepareChild = null;
+  function stopPrepare() {
+    const child = prepareChild;
+    prepareChild = null;
+    if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch (err) {
+      if (err.code !== "ESRCH") {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // Ignore already-exited child.
+        }
+      }
+    }
+  }
+
+  function startPrepare() {
+    if (!prepareBin) return { ok: false, error: "prepare is not configured" };
+    stopPrepare();
+    mkdirSync(logDir, { recursive: true });
+    const logFd = openSync(join(logDir, "temenos-prepare.log"), "w");
+    const envPath = [
+      "/run/current-system/sw/bin",
+      "/nix/var/nix/profiles/default/bin",
+      "/usr/bin",
+      "/bin",
+      process.env.PATH || "",
+    ]
+      .filter(Boolean)
+      .join(":");
+    const child = spawn(prepareBin, prepareArgs, {
+      detached: true,
+      stdio: ["ignore", logFd, logFd],
+      env: { ...process.env, PATH: envPath },
+    });
+    closeSync(logFd);
+    prepareChild = child;
+    child.on("error", () => {
+      if (prepareChild === child) prepareChild = null;
+    });
+    child.once("exit", () => {
+      if (prepareChild === child) prepareChild = null;
+    });
+    child.unref();
+    return { ok: true, started: true, pid: child.pid };
+  }
 
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
 
@@ -450,6 +516,12 @@ export async function createTemenosDaemon(options = {}) {
           writeHttpError(client, 403, "Session is airgapped (net=off)");
           return;
         }
+        try {
+          await authGateway.ensure();
+        } catch (err) {
+          writeHttpError(client, 502, "Host omp auth-gateway unavailable", err.message);
+          return;
+        }
         const token = readGatewayToken();
         if (!token) {
           writeHttpError(client, 502, "Host omp auth-gateway has no token yet");
@@ -597,9 +669,17 @@ export async function createTemenosDaemon(options = {}) {
   }
 
   // `lease` ties sessions to the ctl connection that attached them.
-  function handleHostCtl(req, lease) {
+  async function handleHostCtl(req, lease) {
     if (req.op === "ping") {
       return { ok: true, pid: process.pid, sessions: sessions.size };
+    }
+    if (req.op === "ensure-gateway") {
+      await authGateway.ensure();
+      authGateway.scheduleIdle(() => sessions.size > 0);
+      return { ok: true, ...authGateway.status() };
+    }
+    if (req.op === "prepare") {
+      return startPrepare();
     }
     if (req.op === "attach") {
       if (!req.id || !req.token) throw new Error("attach needs an id and a token");
@@ -623,6 +703,7 @@ export async function createTemenosDaemon(options = {}) {
       };
       sessions.set(session.id, session);
       lease.sessions.set(session.id, session);
+      if (session.net.kind !== "off") authGateway.cancelIdle();
       return { ok: true };
     }
     if (req.op === "set-net") {
@@ -727,6 +808,7 @@ export async function createTemenosDaemon(options = {}) {
     listenUnix(paths.bulla, 0o600, handleBullaConnection),
     listenUnix(paths.hostCtl, 0o600, (conn) => {
       let buf = "";
+      let chain = Promise.resolve();
       const reply = (message) => {
         if (!conn.destroyed) conn.write(`${JSON.stringify(message)}\n`);
       };
@@ -739,6 +821,7 @@ export async function createTemenosDaemon(options = {}) {
           sessions.delete(id);
           session.web?.link.set([]);
         }
+        authGateway.scheduleIdle(() => sessions.size > 0);
       });
       conn.on("data", (chunk) => {
         buf += chunk;
@@ -747,17 +830,21 @@ export async function createTemenosDaemon(options = {}) {
           const line = buf.slice(0, idx).trim();
           buf = buf.slice(idx + 1);
           if (!line) continue;
-          try {
-            reply(handleHostCtl(JSON.parse(line), lease));
-          } catch (err) {
-            reply({ ok: false, error: err.message });
-          }
+          chain = chain.then(async () => {
+            try {
+              reply(await handleHostCtl(JSON.parse(line), lease));
+            } catch (err) {
+              reply({ ok: false, error: err.message });
+            }
+          });
         }
       });
     }),
   ]);
 
   async function close() {
+    stopPrepare();
+    await authGateway.close();
     localLlm.closeAll();
     for (const conn of connections) conn.destroy();
     await Promise.all([...sessions.values()].map((s) => s.web?.link.set([])));
@@ -772,7 +859,7 @@ export async function createTemenosDaemon(options = {}) {
     for (const p of Object.values(paths)) rmSync(p, { force: true });
   }
 
-  return { paths, sessions, close };
+  return { paths, sessions, authGateway, close };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
