@@ -7,9 +7,12 @@ import { parakeetStatus, present, weights } from "./cache.mjs";
 
 const enabled = new Set(process.env.NIX_CONFIG_MODELS?.split(" ").filter(Boolean));
 const names = ["parakeet", "glimmer"];
+// Nix installs nix-config-llama only where Glimmer can run.
+const unsupported = result => result.error?.code === "ENOENT";
 
 function llama(...args) {
   const result = spawnSync("nix-config-llama", args, { cwd: homedir(), stdio: "inherit" });
+  if (unsupported(result)) throw new Error("glimmer is not supported on this host");
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`nix-config-llama ${args[0]} failed`);
 }
@@ -51,9 +54,9 @@ async function main([action = "status", name, ...extra]) {
   if (extra.length || (name !== undefined && !names.includes(name))) throw new Error("Expected parakeet or glimmer");
   if (action === "status" && !name) {
     const ready = spawnSync("nix-config-llama", ["ready"], { stdio: "ignore" });
-    if (ready.error) throw ready.error;
+    if (ready.error && !unsupported(ready)) throw ready.error;
     const speech = parakeetStatus();
-    const chat = ready.status === 0 ? "cached" : "missing weights";
+    const chat = unsupported(ready) ? "not supported on this host" : ready.status === 0 ? "cached" : "missing weights";
     console.log(`parakeet: ${enabled.has("parakeet") ? "enabled" : "disabled"}, ${speech}`);
     console.log(`glimmer: ${enabled.has("glimmer") ? "enabled" : "disabled"}, ${chat}`);
     if (enabled.has("parakeet") && speech !== "cached") console.log("Prepare dictation: models pull parakeet");

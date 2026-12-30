@@ -13,13 +13,15 @@ let
       inherit (cfg) parakeet glimmer;
     }
   );
+  # llama.nix builds llama.cpp with CUDA, which does not evaluate on macOS.
+  supportsGlimmer = host.system == "x86_64-linux" && config.my.nixos.nvidia.enable;
   llama = import ./llama.nix { inherit pkgs; };
   models = pkgs.writeShellApplication {
     name = "models";
     runtimeInputs = [
       pkgs.nodejs
-      llama
     ]
+    ++ lib.optional supportsGlimmer llama
     ++ lib.optional (omp.package != null) omp.package;
     text = ''
       export NIX_CONFIG_MODELS=${lib.escapeShellArg (lib.concatStringsSep " " enabled)}
@@ -40,16 +42,12 @@ in
         message = "Local model integrations require my.ai.omp.enable.";
       }
       {
-        assertion =
-          !cfg.glimmer.enable || (host.system == "x86_64-linux" && config.my.nixos.nvidia.enable);
+        assertion = !cfg.glimmer.enable || supportsGlimmer;
         message = "Glimmer GGUF requires an x86_64 NVIDIA Linux workstation.";
       }
     ];
 
     # Keep status and explicit removal available after disabling a model.
-    hm.home.packages = lib.mkIf omp.enable (
-      [ models ]
-      ++ lib.optional cfg.glimmer.enable llama
-    );
+    hm.home.packages = lib.mkIf omp.enable ([ models ] ++ lib.optional cfg.glimmer.enable llama);
   };
 }

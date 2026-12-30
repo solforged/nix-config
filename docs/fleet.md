@@ -87,7 +87,7 @@ models pull              # all models enabled on this machine
 models remove glimmer    # asks before removing weights
 ```
 
-Disabling a model removes its omp integration but keeps its files. The `models` command remains on hosts with omp. Close sessions using a model before removing it. Removing Parakeet keeps the shared speech runtime, voice detector, and Phonon.
+Disabling a model removes its omp integration but keeps its files. The `models` command remains on hosts with omp. Glimmer needs an x86_64 NVIDIA Linux host; elsewhere `models status` reports it as not supported. Close sessions using a model before removing it. Removing Parakeet keeps the shared speech runtime, voice detector, and Phonon.
 
 ### Dictate and edit
 
