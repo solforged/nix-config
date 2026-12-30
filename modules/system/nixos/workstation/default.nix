@@ -1,4 +1,4 @@
-# NixOS Wayland desktop: Hyprland (UWSM), Solforge or Dux Shell, Dux Greeter, audio, and Bluetooth.
+# NixOS Wayland desktop: Hyprland (UWSM), Solforge or Dux Shell, a login screen, audio, and Bluetooth.
 {
   config,
   hmLib,
@@ -13,13 +13,14 @@ in
 {
   imports = [
     ./desktop-theme.nix
+    ./greeter.nix
     ./hyprland.nix
     ./solforge.nix
     ./theme.nix
   ];
 
   options.my.nixos.workstation = {
-    enable = lib.mkEnableOption "Hyprland Wayland desktop with a shell and Dux Greeter";
+    enable = lib.mkEnableOption "Hyprland Wayland desktop with a shell and a login screen";
 
     shell = lib.mkOption {
       type = lib.types.enum [
@@ -30,7 +31,7 @@ in
       description = ''
         Which shell runs: it draws the bar, menus, notifications, lock screen, and
         wallpaper, answers the volume, brightness, and media keys, keeps the clipboard
-        history, and switches between light and dark. The login screen is Dux Greeter
+        history, and switches between light and dark. The login screen is the same
         either way.
       '';
     };
@@ -83,15 +84,6 @@ in
     };
 
     services = {
-      displayManager = {
-        defaultSession = lib.mkDefault "hyprland-uwsm";
-        dux-greeter = {
-          enable = true;
-          compositor.name = "hyprland";
-          configHome = host.home;
-        };
-      };
-
       pulseaudio.enable = false;
       pipewire = {
         enable = true;
@@ -137,9 +129,6 @@ in
     ];
 
     environment.sessionVariables.NIXOS_OZONE_WL = "1";
-
-    # Dux Greeter reads the user's name and picture from it.
-    services.accounts-daemon.enable = true;
 
     # Expose DDC/CI display I2C buses via udev uaccess, so the shell can set brightness.
     boot.kernelModules = [ "i2c-dev" ];

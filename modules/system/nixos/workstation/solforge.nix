@@ -11,38 +11,36 @@ let
 
   shell = pkgs.callPackage "${themeCfg.source}/shell/package.nix" { };
 
-  modes = [
-    "dark"
-    "light"
-  ];
-
-  wallpapers =
-    family: mode:
-    let
-      dir = "${themeCfg.source}/wallpapers/${family}-${mode}";
-    in
-    map (file: "${dir}/${file}") (builtins.attrNames (builtins.readDir dir));
-
   # hyprctl takes the same expressions as hyprland.lua.
   screens = action: "hyprctl dispatch 'hl.dsp.dpms({ action = \"${action}\" })'";
 
+  # One for each wallpaper, named by the words in my.theme.look.
+  lockConfig =
+    family: mode: index: wallpaper:
+    let
+      name = "${family}-${mode}-${toString index}.conf";
+    in
+    {
+      inherit name;
+      path = pkgs.writeText name ''
+        $wallpaper = ${wallpaper}
+        source = ${themeCfg.source}/hyprlock/${family}-${mode}.conf
+      '';
+    };
+
   lockConfigs = pkgs.linkFarm "solforge-lock" (
-    lib.concatMap (
-      family:
-      map (mode: rec {
-        name = "${family}-${mode}.conf";
-        path = pkgs.writeText name ''
-          $wallpaper = ${builtins.head (wallpapers family mode)}
-          source = ${themeCfg.source}/hyprlock/${name}
-        '';
-      }) modes
-    ) themeCfg.families
+    lib.flatten (
+      lib.mapAttrsToList (
+        family: lib.mapAttrsToList (mode: lib.imap0 (lockConfig family mode))
+      ) themeCfg.wallpapers
+    )
   );
 
   # Without a theme it can read, it still locks.
   lock = pkgs.writeShellScript "solforge-lock" ''
-    config=${lockConfigs}/$(${pkgs.coreutils}/bin/basename "$(${pkgs.coreutils}/bin/readlink ${lib.escapeShellArg themeCfg.current})").conf
-    [ -f "$config" ] || config=${lockConfigs}/${themeCfg.name}-dark.conf
+    read -r slug wallpaper < ${themeCfg.look}
+    config=${lockConfigs}/$slug-$wallpaper.conf
+    [ -f "$config" ] || config=${lockConfigs}/${themeCfg.name}-dark-0.conf
     exec ${lib.getExe pkgs.hyprlock} --config "$config"
   '';
 
@@ -67,7 +65,7 @@ in
         repo = config.my.nh.flake;
         onTheme = [ "desktop-theme" ];
         lock = lib.splitString " " cfg.lockCommand;
-        wallpapers = lib.genAttrs themeCfg.families (family: lib.genAttrs modes (wallpapers family));
+        inherit (themeCfg) wallpapers;
         videoCodec = if config.my.nixos.nvidia.enable or false then "h264_nvenc" else "libx264";
         declaredScale = if cfg.monitorScale == "auto" then 0 else cfg.monitorScale;
       };

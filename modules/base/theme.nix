@@ -39,6 +39,36 @@ in
       description = "Link to the files in my.theme.apps for the theme in use. NixOS desktops only.";
     };
 
+    look = lib.mkOption {
+      type = lib.types.str;
+      internal = true;
+      readOnly = true;
+      default = "/var/lib/desktop-theme/look";
+      description = ''
+        File with the theme in use and its wallpaper's place in my.theme.wallpapers, like
+        `solforge-dark 2`. The login screen cannot read the home directory. NixOS
+        desktops only.
+      '';
+    };
+
+    wallpapers = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.attrsOf (lib.types.listOf lib.types.str));
+      internal = true;
+      readOnly = true;
+      default = lib.genAttrs cfg.families (
+        family:
+        lib.genAttrs [ "dark" "light" ] (
+          mode:
+          let
+            dir = "${cfg.source}/wallpapers/${family}-${mode}";
+          in
+          map (file: "${dir}/${file}") (builtins.attrNames (builtins.readDir dir))
+        )
+      );
+      defaultText = lib.literalMD "the files in `wallpapers/` of `my.theme.source`";
+      description = "Wallpapers by family and mode, the same drawings in the same order.";
+    };
+
     apps = lib.mkOption {
       type = lib.types.attrsOf (lib.types.functionTo lib.types.lines);
       internal = true;
@@ -56,7 +86,7 @@ in
       description = ''
         Shell commands that recolor what is already open or keeps its own settings.
         They see `$family`, `$mode`, `$slug`, and `$current`; `try` reports a failure
-        and goes on.
+        and goes on. A new wallpaper runs them too.
       '';
     };
 

@@ -4,6 +4,7 @@
 {
   config,
   hmLib,
+  host,
   lib,
   pkgs,
   ...
@@ -67,11 +68,13 @@ let
       pkgs.dconf
     ];
     text = ''
-      # desktop-theme dark|light [family]
+      # desktop-theme dark|light [family [wallpaper, by its place in the list]]
       mode=$1
       family=''${2:-${themeCfg.name}}
+      wallpaper=''${3:-0}
       slug=$family-$mode
       current=${lib.escapeShellArg themeCfg.current}
+      look=${lib.escapeShellArg themeCfg.look}
       if [ ! -d "${root}/$slug" ]; then
         echo "desktop-theme: no theme named $slug" >&2
         exit 2
@@ -86,6 +89,11 @@ let
       ln -sfn "${root}/$slug" "$current.new"
       mv -T "$current.new" "$current"
 
+      # The lock and login screens read it when they start.
+      if ! { echo "$slug $wallpaper" > "$look.new" && mv "$look.new" "$look"; }; then
+        echo "desktop-theme: cannot write $look" >&2
+        failed=1
+      fi
       try hyprctl eval "solforge_set_theme(\"$family\", \"$mode\")"
       try dconf write /org/gnome/desktop/interface/gtk-theme "'$slug'"
       ${themeCfg.onApply}
@@ -98,6 +106,7 @@ in
 {
   config = lib.mkIf cfg.enable {
     environment.etc."desktop-themes".source = files;
+    systemd.tmpfiles.rules = [ "d ${dirOf themeCfg.look} 0755 ${host.user} users -" ];
 
     my.theme.apps = {
       # GTK 4 apps read this at startup. It holds both modes, so open ones switch too.
