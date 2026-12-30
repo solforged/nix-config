@@ -1,7 +1,7 @@
 # Core tailnet-only user services for nineveh:
 #   - Shared PostgreSQL (+ nightly logical backups)
 #   - Jellyfin (Radeon 890M VA-API + RAM tmpfs transcode scratch)
-#   - Audiobookshelf, Navidrome, Immich, Seerr, FileBrowser, Syncthing
+#   - Audiobookshelf, Kavita, Navidrome, Immich, Seerr, FileBrowser, Syncthing
 # All web backends bind strictly to 127.0.0.1 and publish via Tailscale Services (svc:*).
 {
   config,
@@ -24,6 +24,7 @@
         "render"
         "video"
       ];
+      kavita.extraGroups = [ "media" ];
       immich.extraGroups = [
         "render"
         "video"
@@ -128,6 +129,16 @@
       port = 8000;
       group = "media";
       openFirewall = false;
+    };
+
+    kavita = {
+      enable = true;
+      dataDir = "/tank/apps/state/kavita";
+      settings = {
+        Port = 5000;
+        IpAddresses = "127.0.0.1";
+      };
+      credentials.token_key = "/etc/nix-config/kavita-token-key";
     };
 
     navidrome = {
@@ -312,6 +323,17 @@
         };
       };
 
+      kavita = {
+        unitConfig = {
+          RequiresMountsFor = [
+            "/tank/apps/state"
+            "/tank/media"
+          ];
+          ConditionPathExists = [ "/etc/nix-config/kavita-token-key" ];
+        };
+        serviceConfig.UMask = lib.mkForce "0002";
+      };
+
       syncthing.unitConfig.RequiresMountsFor = [
         "/tank/data"
         "/tank/apps/state"
@@ -329,6 +351,7 @@
       requests.target = "http://127.0.0.1:5055";
       files.target = "http://127.0.0.1:8085";
       syncthing.target = "http://127.0.0.1:8384";
+      books.target = "http://127.0.0.1:5000";
     };
   };
 }

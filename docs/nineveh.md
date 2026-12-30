@@ -102,6 +102,7 @@ On `amarna`, write `/etc/nix-config/nineveh-smb.cred` (`0600`, `username=sol` an
 | --- | --- | --- |
 | Jellyfin (Radeon 890M VA-API) | `https://jellyfin.ostrich-rigel.ts.net` | `127.0.0.1:8096` |
 | Audiobookshelf | `https://audiobooks.ostrich-rigel.ts.net` | `127.0.0.1:8000` |
+| Kavita (books) | `https://books.ostrich-rigel.ts.net` | `127.0.0.1:5000` |
 | Navidrome (`beets` library) | `https://music.ostrich-rigel.ts.net` | `127.0.0.1:4533` |
 | Immich | `https://photos.ostrich-rigel.ts.net` | `127.0.0.1:2283` |
 | Seerr | `https://requests.ostrich-rigel.ts.net` | `127.0.0.1:5055` |
@@ -121,6 +122,19 @@ Secret-dependent services stay dormant (`ConditionPathExists`) until their root-
 - `/etc/nix-config/atticd.env` — `ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64=...` (`openssl genrsa -traditional 4096 | base64 -w0`).
 - `/etc/nix-config/hermes-op.env` — `OP_SERVICE_ACCOUNT_TOKEN=...` for a dedicated read-only 1Password service account scoped to a Hermes-only vault.
 - `/etc/nix-config/hermes-session-token` (optional) — static `HERMES_DASHBOARD_SESSION_TOKEN` staged into the MicroVM when present.
+- `/etc/nix-config/kavita-token-key` — Kavita JWT signing key (`head -c 64 /dev/urandom | base64 --wrap=0`).
+
+### Books (Kavita and bookarr)
+
+`bookarr` runs on `amarna` (`my.bookarr`, UI at `http://amarna.ostrich-rigel.ts.net:8790`, tailnet only) and writes through the `media` Samba mount into `/tank/media/Books`. Requests search Project Gutenberg first and Many Archives (`/find?group=books`) second, download the selected EPUB or PDF, verify its size and format, and place it at `<Author>/<Title> (Year)/<Title>.<ext>`.
+
+Create the Kavita token key once on `nineveh` before switching (Kavita stays dormant until it exists):
+
+```sh
+sudo sh -c 'head -c 64 /dev/urandom | base64 --wrap=0 > /etc/nix-config/kavita-token-key && chmod 600 /etc/nix-config/kavita-token-key'
+```
+
+The `svc:books` service needs the same tailnet policy grant and auto-approver entry as the other `svc:*` names. Then open `https://books.ostrich-rigel.ts.net`, create the Kavita admin account, and add a Book library at `/tank/media/Books`. Run a library scan from the dashboard after `bookarr` imports a book.
 
 ### Hermes gateway
 

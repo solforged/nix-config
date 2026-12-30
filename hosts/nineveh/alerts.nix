@@ -106,6 +106,7 @@ let
     "filebrowser"
     "immich-server"
     "jellyfin"
+    "kavita"
     "lidarr"
     "microvm@hermes"
     "navidrome"

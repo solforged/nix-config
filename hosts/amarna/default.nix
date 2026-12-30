@@ -98,6 +98,10 @@ in
       };
       sandbox.ompByDefault = true;
     };
+    bookarr = {
+      enable = true;
+      libraryDir = "/mnt/nineveh/media/Books";
+    };
     theme.name = "solforge";
     autoUpdate.enable = true;
     gaming.enable = true;
