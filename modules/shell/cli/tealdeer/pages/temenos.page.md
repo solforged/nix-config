@@ -42,6 +42,10 @@
 
 `temenos in {{path}}`
 
+- Run a Bulla-attested host Nix check, build, or switch from inside a session:
+
+`temenos-host {{nix-check|nix-build|nix-switch}} --summary "{{reason}}"`
+
 - Build the guest image and programs for the installed configuration:
 
 `temenos prepare`

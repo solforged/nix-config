@@ -67,6 +67,16 @@
 
     home.packages = [
       inputs.bulla.packages.${host.system}.bulla
+      (pkgs.writeShellApplication {
+        name = "temenos-host";
+        runtimeInputs = [
+          inputs.bulla.packages.${host.system}.bulla
+          pkgs.nodejs
+        ];
+        text = ''
+          exec node ${../../modules/ai/sandbox/guest/host-action.mjs} "$@"
+        '';
+      })
       inputs.omp.packages.${host.system}.omp
       inputs.nota.packages.${host.system}.default
       pkgs.bun

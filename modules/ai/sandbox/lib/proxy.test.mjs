@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { ACTION_SIG_PREFIX } from "./host-action.mjs";
 import { createTemenosDaemon } from "./proxy.mjs";
 
 // Connects, writes each chunk (with a pause between them), and resolves on close.
@@ -805,4 +807,148 @@ printf 'done:%s\\n' "$*" > ${JSON.stringify(marker)}
     { logDir: join(dir, "logs"), prepareBin: fakePrepare },
   );
   rmSync(dir, { recursive: true, force: true });
+});
+
+function makeTestBullaKey() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const spki = publicKey.export({ format: "der", type: "spki" });
+  const rawPub = spki.subarray(spki.length - 32);
+  const type = Buffer.from("ssh-ed25519", "ascii");
+  const wire = Buffer.alloc(4 + type.length + 4 + rawPub.length);
+  wire.writeUInt32BE(type.length, 0);
+  type.copy(wire, 4);
+  wire.writeUInt32BE(rawPub.length, 4 + type.length);
+  rawPub.copy(wire, 4 + type.length + 4);
+  return {
+    authorizedKey: `ssh-ed25519 ${wire.toString("base64")} test-bulla-auth`,
+    privateKey,
+  };
+}
+
+test("Bulla-attested host actions execute allowlisted Nix commands once and reject replays, wrong sessions, and isolated runs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tmns-act-"));
+  const repo = join(dir, "nix-config");
+  mkdirSync(repo);
+  const fakeNh = join(dir, "fake-nh");
+  const fakeNix = join(dir, "fake-nix");
+  writeFileSync(
+    fakeNh,
+    `#!/bin/sh
+printf 'nh:%s|flake=%s|nixcfg=%s\\n' "$*" "$NH_FLAKE" "$NIX_CONFIG"
+echo 'nh-err-line' >&2
+`,
+  );
+  writeFileSync(
+    fakeNix,
+    `#!/bin/sh
+printf 'nix:%s\\n' "$*"
+`,
+  );
+  chmodSync(fakeNh, 0o755);
+  chmodSync(fakeNix, 0o755);
+  const { authorizedKey, privateKey } = makeTestBullaKey();
+
+  const attest = (payload) => {
+    const attestation = JSON.stringify(payload);
+    const signature = sign(null, Buffer.from(ACTION_SIG_PREFIX + attestation, "utf8"), privateKey).toString("base64");
+    return { attestation, signature };
+  };
+
+  try {
+    await withDaemon(
+      async ({ daemon }) => {
+        const wrapper = await openLines(daemon.paths.hostCtl);
+        await wrapper.call({ ...ATTACH, net: "llm-only", cwd: repo, actionRoots: [repo] });
+        await wrapper.call({ ...ATTACH, id: "sess2", token: "tok2", net: "llm-only", cwd: repo, actionRoots: [repo] });
+        await wrapper.call({ ...ATTACH, id: "iso1", token: "tokiso", isolated: true, net: "llm-only", cwd: repo, actionRoots: [repo] });
+
+        // Isolated sessions cannot request challenges.
+        const isoGuest = await openLines(daemon.paths.guestCtrl, "SESSION iso1 tokiso\n");
+        assert.equal((await isoGuest.call({ op: "action-challenge" })).ok, false);
+
+        // Request a challenge nonce for sess1.
+        const guest = await openLines(daemon.paths.guestCtrl, SESSION);
+        const ch = await guest.call({ op: "action-challenge" });
+        assert.equal(ch.ok, true);
+        assert.equal(ch.host, "hyperion");
+        assert.ok(ch.nonce.length >= 16);
+
+        const signed = attest({
+          v: 1,
+          host: "hyperion",
+          caller: "temenos@hyperion",
+          action: "nix-switch",
+          args: ["--dry"],
+          repo,
+          nonce: ch.nonce,
+          exp: Math.floor(Date.now() / 1000) + 120,
+        });
+
+        // Session 2 cannot hijack Session 1's challenge nonce.
+        const stolen = await exchange(
+          daemon.paths.guestCtrl,
+          `SESSION sess2 tok2\n${JSON.stringify({ op: "run-action", ...signed })}\n`,
+        );
+        assert.match(stolen, /already-used|unknown/);
+
+        // Session 1 executes the allowlisted command and streams stdout/stderr/exit.
+        const output = await exchange(
+          daemon.paths.guestCtrl,
+          `${SESSION}${JSON.stringify({ op: "run-action", ...signed })}\n`,
+        );
+        const events = output
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l));
+        assert.equal(events[0].event, "started");
+        assert.equal(events[0].action, "nix-switch");
+        const stdout = events.filter((e) => e.event === "stdout").map((e) => e.data).join("");
+        const stderr = events.filter((e) => e.event === "stderr").map((e) => e.data).join("");
+        const exit = events.at(-1);
+        assert.match(stdout, new RegExp(`nh:darwin switch --dry ${repo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+        assert.match(stdout, /access-tokens = github\.com=read-token/);
+        assert.match(stderr, /nh-err-line/);
+        assert.equal(exit.event, "exit");
+        assert.equal(exit.ok, true);
+        assert.equal(exit.code, 0);
+
+        // Replaying the same signed attestation must be rejected immediately.
+        const replay = await exchange(
+          daemon.paths.guestCtrl,
+          `${SESSION}${JSON.stringify({ op: "run-action", ...signed })}\n`,
+        );
+        assert.match(replay, /already-used|unknown/);
+
+        // Also test nix-check --no-build.
+        const ch2 = await guest.call({ op: "action-challenge" });
+        const checkSigned = attest({
+          v: 1,
+          host: "hyperion",
+          caller: "temenos@hyperion",
+          action: "nix-check",
+          args: ["--no-build"],
+          repo,
+          nonce: ch2.nonce,
+          exp: Math.floor(Date.now() / 1000) + 120,
+        });
+        const checkOut = await exchange(
+          daemon.paths.guestCtrl,
+          `${SESSION}${JSON.stringify({ op: "run-action", ...checkSigned })}\n`,
+        );
+        assert.match(checkOut, /nix:flake check --no-build/);
+
+        await Promise.all([guest.close(), isoGuest.close(), wrapper.close()]);
+      },
+      {
+        bullaPubKey: authorizedKey,
+        hostName: "hyperion",
+        actionPlatform: "darwin",
+        hasFlake: (p) => p === repo,
+        nhBin: fakeNh,
+        nixBin: fakeNix,
+      },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

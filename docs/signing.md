@@ -36,9 +36,9 @@ Human passwords, TOTP, and passkeys live in 1Password (`my.onePassword`): the `o
 ## Domain separation and Temenos isolation
 
 - `bulla-git-sign` signs only Git `SSHSIG` (`namespace="git"`, `sha512`) objects parsed directly from raw commits or annotated tags on the hub.
-- `bulla-auth` rejects every `SSHSIG`-prefixed payload and signs only OpenSSH `SSH_MSG_USERAUTH_REQUEST` (`sigil` GitHub pushes) or `pam_rssh` challenges. It belongs in `/etc/nix-config/sudo-authorized-keys`, never in `/etc/nix-config/tailnet-ssh-authorized-keys`.
+- `bulla-auth` rejects every `SSHSIG`-prefixed payload and signs OpenSSH `SSH_MSG_USERAUTH_REQUEST` (`sigil` GitHub pushes), `pam_rssh` challenges, and domain-separated (`bulla-action-v1\n`) single-use host-action attestations (mutually excluded from auth signing). It belongs in `/etc/nix-config/sudo-authorized-keys`, never in `/etc/nix-config/tailnet-ssh-authorized-keys`.
 - `bulla-se-agent` refuses `SSHSIG` payloads so unattended workstation keys cannot sign Git commits.
-- Temenos microVMs never receive host `~/.ssh`, `ssh-tpm-agent`, `bulla-se-agent`, 1Password state, or `fnox` age keys. Instead, `temenos-daemon` splices `v.sock_4002` exclusively to the host's `bulla agent --temenos-socket` bridge, which hard-rewrites requests onto `/api/v1/sandbox/*`. The hub tags those requests `temenos@<host>`, denies `pam-sudo`, disables 5-minute leases, badges the approval page, and enforces a strict per-minute rate limit.
+- Temenos microVMs never receive host `~/.ssh`, `ssh-tpm-agent`, `bulla-se-agent`, 1Password state, or `fnox` age keys. Instead, `temenos-daemon` splices `v.sock_4002` exclusively to the host's `bulla agent --temenos-socket` bridge, which hard-rewrites requests onto `/api/v1/sandbox/*` (including `/api/v1/sandbox/action`). The hub tags those requests `temenos@<host>`, denies `pam-sudo`, disables 5-minute leases, badges the approval page, and enforces a strict per-minute rate limit. Inside a session, `temenos-host` (`nix-check`, `nix-build`, `nix-switch`) pairs a session-bound host challenge nonce with a Bulla passkey attestation verified locally by `temenos-daemon` against `my.identity.bullaAuthKey`.
 
 ## Remote `sudo` and PAM gating
 

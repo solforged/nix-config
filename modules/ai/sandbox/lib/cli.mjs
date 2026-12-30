@@ -137,6 +137,7 @@ const RELOAD_EXIT_CODE = 42;
 const SESSION_GATEWAY_PORT = 8766;
 const GIT_NOTE = `Every Git repository that was in the project when the session started has read-only settings and hooks. Commands that change those fail there (\`git config\`, \`git remote add\`, \`git push -u\`), and so does deleting such a repository: ask the user to do it.`;
 const GITHUB_NOTE = `\`gh\` and \`git\` reach GitHub as the user, through the user's machine. \`$TEMENOS_GITHUB\` says how far at the start of the session: with "ro" they can read this repository (public repositories still work unauthenticated; reading a different private repository needs \`/temenos github ro:all\`), and any write fails with a 403 or "Resource not accessible". When you need to push, open a pull request, or comment, say so and ask the user to type \`/temenos github rw\`. Commits stay unsigned by default; when signing is requested, \`git sign\` / \`bulla git-sign\` routes through the host's Bulla approval bridge.`;
+const HOST_ACTION_NOTE = `For host-side Nix checks, builds, or switches (\`nix flake check\`, \`nh darwin/os build\`, \`nh darwin/os switch\`), run \`temenos-host nix-check [--no-build]\`, \`temenos-host nix-build\`, or \`temenos-host nix-switch [--dry]\` (pass \`--summary "..."\` to describe why). Each invocation requests a single-use Bulla passkey tap from the user before executing on the host.`;
 const DEV_SHELL_NOTE = `The project's cached dev shell loads automatically when it has an \`.envrc\`, refreshes in the background without blocking startup, and \`direnv exec . <cmd>\` works without approval after flake changes.`;
 const SCOPE_NOTE = `Of the user's projects you see only this one and those they added. When you need another, say what for and ask the user to type \`/add-dir ~/src/<name>\`: they decide whether you can read it or also change it. The conversation goes on afterwards.`;
 const VM_NOTES = [
@@ -154,6 +155,7 @@ function sandboxNote({ native, scope }) {
     DEV_SHELL_NOTE,
     GIT_NOTE,
     GITHUB_NOTE,
+    ...(native ? [] : [HOST_ACTION_NOTE]),
   ];
   return `\n# Sandbox\n\n${notes.join("\n\n")}\n`;
 }
@@ -1849,6 +1851,7 @@ async function runSession(opts, command = "omp") {
     net: policy.net,
     github: githubAccess(policy, isolated),
     githubRepos: detectGithubRepos(repoDirs()),
+    actionRoots: repoDirs(),
     services: policy.services,
   };
   // A blind session's dev shell may still need downloads. The guest closes the network for
@@ -1925,6 +1928,7 @@ async function runSession(opts, command = "omp") {
     mounted.push({ path, mode });
     addFlags.push({ path, mode });
     session.githubRepos = detectGithubRepos(repoDirs());
+    session.actionRoots = repoDirs();
     if (mode === "ro") return;
     writable.push(path);
     gitGuards.push(...guardsFor([path]));

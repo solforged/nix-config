@@ -71,16 +71,24 @@ let
       TEMENOS_BROKER_PORT = toString cfg.brokerPort;
       TEMENOS_GATEWAY_PORT = toString cfg.gatewayPort;
       TEMENOS_GH_BIN = lib.getExe pkgs.gh;
+      TEMENOS_HOST_NAME = host.name;
       TEMENOS_LOG_DIR = config.hm.xdg.stateHome;
+      TEMENOS_NH_BIN = lib.getExe pkgs.nh;
       TEMENOS_PREPARE_BIN = "/etc/profiles/per-user/${host.user}/bin/temenos";
       TEMENOS_KEEP_WARM = lib.boolToString cfg.keepWarm;
     }
     // lib.optionalAttrs (ompPkg != null) {
       TEMENOS_OMP_BIN = lib.getExe ompPkg;
     }
-    // lib.optionalAttrs config.my.bulla.enable {
-      TEMENOS_BULLA_SOCK = config.my.bulla._resolvedTemenosSocket;
-    }
+    // lib.optionalAttrs config.my.bulla.enable (
+      {
+        TEMENOS_BULLA_SOCK = config.my.bulla._resolvedTemenosSocket;
+        TEMENOS_BULLA_AGENT_SOCK = config.my.bulla._resolvedAgentSocket;
+      }
+      // lib.optionalAttrs (config.my.identity.bullaAuthKey != null) {
+        TEMENOS_BULLA_PUBKEY = config.my.identity.bullaAuthKey;
+      }
+    )
     // llamaPkg;
     text = ''
       exec node ${./lib}/proxy.mjs "$@"

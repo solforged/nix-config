@@ -19,10 +19,11 @@
 // understanding the guest code of the last few versions.
 
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import dns from "node:dns/promises";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
-import { homedir } from "node:os";
+import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import tls from "node:tls";
 import { createAuthGatewayManager } from "./auth-gateway.mjs";
@@ -33,6 +34,11 @@ import {
   hostGithubToken,
   isGithub,
 } from "./github.mjs";
+import {
+  parseSshEd25519PublicKey,
+  resolveAllowlistedCommand,
+  verifyActionAttestation,
+} from "./host-action.mjs";
 import { createLocalLlmManager, parseLocalLlmRoute } from "./local-llm.mjs";
 import { createPortSharer } from "./ports.mjs";
 import {
@@ -266,6 +272,110 @@ export async function createTemenosDaemon(options = {}) {
   });
 
   const bullaSock = options.bullaSock ?? process.env.TEMENOS_BULLA_SOCK ?? "";
+  const bullaAgentSock = options.bullaAgentSock ?? process.env.TEMENOS_BULLA_AGENT_SOCK ?? "";
+  const bullaPubKeyRaw = options.bullaPubKey ?? process.env.TEMENOS_BULLA_PUBKEY ?? "";
+  const actionPublicKey = bullaPubKeyRaw ? parseSshEd25519PublicKey(bullaPubKeyRaw) : null;
+  const hostName = (options.hostName ?? process.env.TEMENOS_HOST_NAME ?? hostname().split(".")[0]).trim();
+  const nhBin = options.nhBin ?? process.env.TEMENOS_NH_BIN ?? "nh";
+  const nixBin = options.nixBin ?? process.env.TEMENOS_NIX_BIN ?? "nix";
+  const actionPlatform = options.actionPlatform ?? process.platform;
+  const hasFlake = options.hasFlake ?? ((dir) => existsSync(join(dir, "flake.nix")));
+  const actionChallenges = new Map();
+  const actionChildren = new Set();
+  const hostEnvPath = () => {
+    const user = userInfo().username;
+    return [
+      "/run/current-system/sw/bin",
+      `/etc/profiles/per-user/${user}/bin`,
+      "/nix/var/nix/profiles/default/bin",
+      "/usr/bin",
+      "/bin",
+      process.env.PATH || "",
+    ]
+      .filter(Boolean)
+      .join(":");
+  };
+  const pruneActionChallenges = (nowMs = Date.now()) => {
+    for (const [nonce, entry] of actionChallenges) {
+      if (entry.expiresAt <= nowMs) actionChallenges.delete(nonce);
+    }
+  };
+
+  const assertActionEnabled = (session) => {
+    if (!actionPublicKey) throw new Error("host actions are not configured (missing Bulla public key)");
+    if (session.isolated) throw new Error("host actions are disabled in isolated sessions");
+  };
+
+  function issueActionChallenge(session) {
+    assertActionEnabled(session);
+    const nowMs = Date.now();
+    pruneActionChallenges(nowMs);
+    let active = 0;
+    for (const entry of actionChallenges.values()) {
+      if (entry.sessionId === session.id) active++;
+    }
+    if (active >= 10) throw new Error("too many pending action challenges");
+    const nonce = randomBytes(16).toString("base64url");
+    actionChallenges.set(nonce, { sessionId: session.id, expiresAt: nowMs + 5 * 60_000 });
+    return { ok: true, nonce, host: hostName };
+  }
+
+  async function runHostAction(client, session, req) {
+    assertActionEnabled(session);
+    const att = verifyActionAttestation({
+      publicKey: actionPublicKey,
+      attestation: req.attestation,
+      signature: req.signature,
+      expectedHost: hostName,
+      expectedCaller: `temenos@${hostName}`,
+    });
+    pruneActionChallenges(Date.now());
+    const challenge = actionChallenges.get(att.nonce);
+    if (!challenge || challenge.sessionId !== session.id) {
+      throw new Error("unknown, expired, or already-used action challenge nonce");
+    }
+    actionChallenges.delete(att.nonce);
+    const cmd = resolveAllowlistedCommand(att, {
+      platform: actionPlatform,
+      allowedRoots: session.actionRoots,
+      hasFlake,
+      nhBin,
+      nixBin,
+    });
+
+    const env = { ...process.env, PATH: hostEnvPath(), NH_FLAKE: cmd.cwd };
+    if (bullaAgentSock && !env.SSH_AUTH_SOCK) env.SSH_AUTH_SOCK = bullaAgentSock;
+    if (!String(env.NIX_CONFIG || "").includes("access-tokens")) {
+      const roTok = await githubToken("ro").catch(() => "");
+      if (roTok) {
+        const line = `access-tokens = github.com=${roTok}`;
+        env.NIX_CONFIG = env.NIX_CONFIG ? `${env.NIX_CONFIG}\n${line}` : line;
+      }
+    }
+    if (client.destroyed) return;
+    const send = (ev) => {
+      if (!client.destroyed) client.write(`${JSON.stringify(ev)}\n`);
+    };
+    send({ ok: true, event: "started", action: att.action, argv: [cmd.bin, ...cmd.argv] });
+    const child = spawn(cmd.bin, cmd.argv, { cwd: cmd.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    actionChildren.add(child);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (data) => send({ event: "stdout", data }));
+    child.stderr.on("data", (data) => send({ event: "stderr", data }));
+    const onClientClose = () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    };
+    client.once("close", onClientClose);
+    const finish = (payload) => {
+      actionChildren.delete(child);
+      client.off("close", onClientClose);
+      send({ event: "exit", ...payload });
+      if (!client.destroyed) client.end();
+    };
+    child.on("error", (err) => finish({ ok: false, code: 127, error: err.message }));
+    child.on("close", (code, signal) => finish({ ok: code === 0, code: code ?? 128, signal: signal || undefined }));
+  }
 
   const authGateway = createAuthGatewayManager({
     ompBin: options.ompBin ?? process.env.TEMENOS_OMP_BIN ?? "",
@@ -310,19 +420,10 @@ export async function createTemenosDaemon(options = {}) {
     stopPrepare();
     mkdirSync(logDir, { recursive: true });
     const logFd = openSync(join(logDir, "temenos-prepare.log"), "w");
-    const envPath = [
-      "/run/current-system/sw/bin",
-      "/nix/var/nix/profiles/default/bin",
-      "/usr/bin",
-      "/bin",
-      process.env.PATH || "",
-    ]
-      .filter(Boolean)
-      .join(":");
     const child = spawn(prepareBin, prepareArgs, {
       detached: true,
       stdio: ["ignore", logFd, logFd],
-      env: { ...process.env, PATH: envPath },
+      env: { ...process.env, PATH: hostEnvPath() },
     });
     closeSync(logFd);
     prepareChild = child;
@@ -742,6 +843,17 @@ export async function createTemenosDaemon(options = {}) {
             client.write(`${JSON.stringify({ ok: true, alerts })}\n`);
             return;
           }
+          if (req.op === "action-challenge") {
+            client.write(`${JSON.stringify(issueActionChallenge(session))}\n`);
+            return;
+          }
+          if (req.op === "run-action") {
+            client.off("data", onData);
+            runHostAction(client, session, req).catch((err) => {
+              if (!client.destroyed) client.end(`${JSON.stringify({ ok: false, error: err.message })}\n`);
+            });
+            return;
+          }
           if (req.op === "dial-service") {
             const live = lookupSession(frame);
             const targetHost = String(req.host || "");
@@ -894,6 +1006,11 @@ export async function createTemenosDaemon(options = {}) {
       const githubRepos = Array.isArray(req.githubRepos)
         ? [...new Set(req.githubRepos.map((r) => String(r).toLowerCase()).filter(Boolean))]
         : [];
+      const actionRoots = Array.isArray(req.actionRoots)
+        ? [...new Set(req.actionRoots.map((r) => String(r)).filter(Boolean))]
+        : req.cwd
+          ? [String(req.cwd)]
+          : [];
       const session = {
         id: req.id,
         token: req.token,
@@ -909,6 +1026,7 @@ export async function createTemenosDaemon(options = {}) {
         // Sessions from before there was a choice do not send one.
         github: parseGithubAccess(req.github ?? "off"),
         githubRepos,
+        actionRoots,
         githubAlerts: prev?.githubAlerts ?? [],
         seenAlerts: prev?.seenAlerts ?? 0,
         services,
@@ -1062,6 +1180,14 @@ export async function createTemenosDaemon(options = {}) {
 
   async function close() {
     stopPrepare();
+    for (const child of actionChildren) {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Ignore already-exited child.
+      }
+    }
+    actionChildren.clear();
     await authGateway.close();
     localLlm.closeAll();
     for (const conn of connections) conn.destroy();
