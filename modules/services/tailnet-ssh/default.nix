@@ -5,6 +5,7 @@
   ...
 }:
 let
+  cfg = config.my.tailnetSsh;
   identity = config.my.identity;
 in
 {
@@ -32,5 +33,16 @@ in
         enrolled.
       '';
     };
+  };
+
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        # Without Tailscale there is no tailnet listener to scope sshd to; on
+        # NixOS port 22 would otherwise open on every interface.
+        assertion = config.my.tailscale.mode != "off";
+        message = "my.tailnetSsh requires Tailscale (set my.tailscale.mode).";
+      }
+    ];
   };
 }

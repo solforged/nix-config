@@ -89,13 +89,6 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = config.my.tailscale.mode != "off";
-        message = "my.tailnetSsh requires my.tailscale.mode to publish the listener.";
-      }
-    ];
-
     environment.etc."nix-config/tailnet-ssh-authorized-keys".source = authorizedKeysFile;
 
     launchd.daemons = {

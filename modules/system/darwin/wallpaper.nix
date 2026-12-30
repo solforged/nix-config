@@ -96,8 +96,10 @@ let
       fi
 
       if [ "$need_build" -eq 1 ]; then
-          if [ ! -x /usr/bin/swift ]; then
-              echo "error: /usr/bin/swift is required to build dynamic HEIC wallpapers" >&2
+          # /usr/bin/swift always exists as an xcode-select stub; xcrun only
+          # finds a real swift once the Command Line Tools are installed.
+          if ! /usr/bin/xcrun --find swift >/dev/null 2>&1; then
+              echo "error: swift (Xcode Command Line Tools) is required to build dynamic HEIC wallpapers" >&2
               exit 1
           fi
 

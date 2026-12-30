@@ -120,6 +120,16 @@ in
               sp = "!git sign && git push";
             };
 
+            # A config-based hook runs alongside each repository's own hooks,
+            # unlike programs.git.hooks, whose global core.hooksPath disables
+            # .git/hooks and the hook frameworks that install there.
+            hook = lib.mkIf cfg.requireSignedPush {
+              nix-config-pre-push = {
+                event = "pre-push";
+                command = "${prePushHook}";
+              };
+            };
+
             merge.conflictStyle = "zdiff3";
             diff = {
               algorithm = "histogram";
@@ -163,10 +173,6 @@ in
             "result"
             "result-*"
           ];
-
-          hooks = lib.mkIf cfg.requireSignedPush {
-            pre-push = prePushHook;
-          };
         };
 
         delta = {

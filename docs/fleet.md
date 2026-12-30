@@ -12,7 +12,7 @@ This repository declares four physical machines and one NixOS test VM from a sin
 | `sigil` | `aarch64-darwin` | Headless Mac Studio (leaf) | `base`, `headless`, `personal`, `agents` | `tailnetSsh.autoPublish = true`, `autoUpdate.enable = true`, `ssh.fleetAliases = false` |
 | `vm-linux` | `aarch64-linux` | Local and CI test VM | `base` | `fonts.enable = false`, `tailscale.mode = "daemon"` |
 
-`hosts/default.nix` is the single inventory read by `lib/mkSystem.nix`. Every host entry declares `platform`, `system`, `user`, `stateVersion`, and `homeStateVersion`, and `lib/mkSystem.nix` validates those fields at evaluation time.
+`hosts/default.nix` is the single inventory read by `flake.nix`. Every host entry declares `platform`, `system`, `user`, `stateVersion`, and `homeStateVersion`. `lib/mkHost.nix` validates every entry at evaluation time, before `lib/mkSystem.nix` builds it, so a malformed host fails evaluation instead of disappearing from the outputs.
 
 ## Profiles
 

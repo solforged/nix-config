@@ -1,5 +1,5 @@
 # Fleet inventory: single source of truth for host metadata.
-# Validated by lib/mkSystem.nix.
+# Validated by lib/mkHost.nix.
 {
   amarna = {
     platform = "nixos";

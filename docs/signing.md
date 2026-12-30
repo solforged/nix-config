@@ -25,7 +25,7 @@ Only controllers enable `my.ssh.fleetAliases = true` and `my.onePassword.allowFl
 
 ### Plane 2: Tern remote (UDP 8376)
 
-The Android phone (`neos`, Google Pixel 11 Pro) never receives TCP 22 OpenSSH access. Interactive sessions from `neos` use Tern remote over Tailscale (`UDP 8376`), which reads writable `0600 ~/.ssh/authorized_keys`. Home Manager activation ensures every public key in `my.identity.phoneTernKeys` and `my.identity.fleetSshKeys` is present in `~/.ssh/authorized_keys` without overwriting entries added by `tern remote pair`, letting both `neos` and controller workstations connect over Tern remote. On NixOS (`amarna`), `my.tern.remote` runs `tern-remote.service` as a lingering user service with `--relay none` and restricts UDP 8376 to `tailscale0`.
+The Android phone (`neos`, Google Pixel 11 Pro) never receives TCP 22 OpenSSH access. Interactive sessions from `neos` use Tern remote over Tailscale (`UDP 8376`), which reads writable `0600 ~/.ssh/authorized_keys`. Home Manager activation rewrites a marked `nix-config` block in `~/.ssh/authorized_keys` with every public key in `my.identity.phoneTernKeys` and `my.identity.fleetSshKeys`, leaving entries added by `tern remote pair` outside the block untouched. This lets both `neos` and controller workstations connect over Tern remote, and removing a key from `my.identity` revokes it on the next switch. On NixOS (`amarna`), `my.tern.remote` runs `tern-remote.service` as a lingering user service with `--relay none` and restricts UDP 8376 to `tailscale0`.
 
 ## Git signing and phone approval
 
@@ -40,7 +40,7 @@ git sign
 git push
 ```
 
-The `nix-config-git-sign` helper re-signs unpushed commits on the current branch. The global `pre-push` hook scans outgoing commits with `gitleaks` in every repository and requires a strictly trusted `G` signature against `allowed_signers` on `solforged/nix-config` and any repository with `git config nix-config.requireSignedPush true`.
+The `nix-config-git-sign` helper re-signs unpushed commits on the current branch. The global `pre-push` hook, a config-based Git hook that runs alongside each repository's own hooks, scans outgoing commits with `gitleaks` in every repository and requires a strictly trusted `G` signature against `allowed_signers` on `solforged/nix-config` and any repository with `git config nix-config.requireSignedPush true`.
 
 ### Phone approval from Android Termux (`neos`)
 

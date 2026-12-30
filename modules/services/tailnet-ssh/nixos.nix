@@ -14,14 +14,14 @@ in
       text = lib.concatMapStrings (key: key + "\n") cfg.authorizedKeys;
     };
 
-    networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf (
-      config.my.tailscale.mode == "daemon"
-    ) [ 22 ];
+    networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = [
+      22
+    ];
 
     services.openssh = {
       enable = true;
-      # Keep port 22 scoped to tailscale0 when Tailscale daemon is enabled.
-      openFirewall = lib.mkDefault (config.my.tailscale.mode != "daemon");
+      # Port 22 opens on the tailnet interface only (above).
+      openFirewall = false;
       authorizedKeysInHomedir = false;
       authorizedKeysFiles = lib.mkForce [ "/etc/nix-config/tailnet-ssh-authorized-keys" ];
       settings = {

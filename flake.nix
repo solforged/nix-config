@@ -48,7 +48,7 @@
     inputs@{ self, nixpkgs, ... }:
     let
       inherit (nixpkgs) lib;
-      hosts = import ./hosts;
+      hosts = lib.mapAttrs (import ./lib/mkHost.nix { inherit lib; }) (import ./hosts);
       mkSystem = import ./lib/mkSystem.nix { inherit inputs; };
       overlay = import ./pkgs;
 
@@ -77,7 +77,7 @@
         }
       );
 
-      hostsByPlatform = platform: lib.filterAttrs (_: spec: spec.platform == platform) hosts;
+      hostsByPlatform = platform: lib.filterAttrs (_: host: host.platform == platform) hosts;
     in
     {
       overlays.default = overlay;
