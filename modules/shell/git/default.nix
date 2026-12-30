@@ -190,6 +190,15 @@ in
             navigate = true;
             line-numbers = true;
             syntax-theme = "ansi";
+            # Terminal colors only, so diffs follow its theme. Delta's own backgrounds
+            # are fixed, and it guesses light or dark once, at the start.
+            minus-style = "red";
+            minus-emph-style = "red reverse";
+            plus-style = "green";
+            plus-emph-style = "green reverse";
+            line-numbers-minus-style = "red";
+            line-numbers-plus-style = "green";
+            line-numbers-zero-style = "brightblack";
           };
         };
 
