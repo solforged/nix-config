@@ -1,6 +1,5 @@
-// Defensive read-only readers for omp's internal SQLite databases (stats.db and
-// history.db). Missing databases, locks, or upstream schema migrations degrade
-// silently to empty enrichment so /insights never breaks on an omp upgrade.
+// Reads omp's own SQLite databases (stats.db and history.db). When one is missing,
+// locked, or changed by an omp upgrade, /insights goes on without it.
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { extractLeadingSlashCommand } from "./parse.mjs";

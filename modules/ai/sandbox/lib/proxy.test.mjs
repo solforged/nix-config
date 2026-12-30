@@ -56,6 +56,30 @@ async function openLines(sockPath, preamble = "") {
   };
 }
 
+const USAGE = {
+  generatedAt: 1,
+  reports: [
+    {
+      provider: "anthropic",
+      limits: [
+        {
+          id: "anthropic:7d",
+          label: "Claude 7 Day",
+          status: "ok",
+          scope: { accountId: "private-account" },
+          amount: { unit: "percent", usedFraction: 0.73 },
+          window: { id: "7d", resetsAt: 1797948000000 },
+        },
+        { id: "a", label: "Requests", amount: { unit: "requests", used: 5, limit: 20 } },
+        { id: "b", label: "Credits", amount: { unit: "percent", remainingFraction: 0.75 } },
+        { id: "c", label: "Unmetered", amount: { unit: "requests" } },
+      ],
+      metadata: { email: "private@example.com", orgName: "private-org" },
+      resetCredits: { credits: [{ id: "private-credit" }] },
+    },
+  ],
+};
+
 async function withDaemon(run) {
   const dir = mkdtempSync(join(tmpdir(), "tmns-"));
   const seen = [];
@@ -66,7 +90,7 @@ async function withDaemon(run) {
     });
     req.on("end", () => {
       seen.push({ url: req.url, auth: req.headers.authorization, kv: req.headers.session_id, body });
-      res.end("upstream ok");
+      res.end(req.url === "/v1/usage" ? JSON.stringify(USAGE) : "upstream ok");
     });
   });
   await new Promise((r) => upstream.listen(0, "127.0.0.1", r));
@@ -117,6 +141,37 @@ test("llm-only reaches the gateway with the host's token, and nothing else", () 
     assert.deepEqual(seen, [
       { url: "/v1/pi/stream", auth: "Bearer host-token", kv: undefined, body: "hello" },
     ]);
+  }));
+
+test("usage comes without the accounts it belongs to, however the path is written", () =>
+  withDaemon(async ({ daemon }) => {
+    const wrapper = await openLines(daemon.paths.hostCtl);
+    await wrapper.call({ ...ATTACH, net: "llm-only" });
+    const get = (path) => exchange(daemon.paths.gateway, SESSION, `GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`);
+
+    for (const path of ["/v1/usage", "/v1/usage?provider=x", "/v1/./usage", "/x/../v1/%2e/usage", "http://x/v1/usage"]) {
+      const reply = await get(path);
+      assert.deepEqual(
+        JSON.parse(reply.slice(reply.indexOf("\r\n\r\n"))),
+        {
+          accounts: [
+            {
+              provider: "anthropic",
+              limits: [
+                { label: "Claude 7 Day", status: "ok", usedFraction: 0.73, resetsAt: 1797948000000 },
+                { label: "Requests", usedFraction: 0.25 },
+                { label: "Credits", usedFraction: 0.25 },
+                { label: "Unmetered" },
+              ],
+            },
+          ],
+        },
+        path,
+      );
+    }
+    for (const path of ["/v1/credentials/check", "/v1/./credentials/check", "http://["]) {
+      assert.match(await get(path), /403 Not available/, path);
+    }
   }));
 
 test("net=off closes the gateway too, and the wrapper hears about live changes", () =>

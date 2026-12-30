@@ -1,5 +1,5 @@
-// Pure policy, CLI, IP-filtering, and config parser core for temenos.
-// Zero I/O: all filesystem, process, and network side effects stay at thin edges.
+// Decides what temenos sessions may access, and parses its command line and project
+// settings. Pure functions: the callers do all file, process, and network work.
 
 import net from "node:net";
 import { dirname, join, relative } from "node:path";
@@ -111,6 +111,27 @@ export function nixEgressPolicy(sessionPolicies) {
   if (sessionPolicies.every((p) => p.kind === "off")) return { kind: "off" };
   if (sessionPolicies.every((p) => p.kind === "open")) return { kind: "open" };
   return { kind: "allowlist", hosts: NIX_CACHE_HOSTS };
+}
+
+// What a session learns from the gateway's usage reports: how much of each limit is left,
+// not whose accounts they are. It names the fields to pass on, so new ones stay out.
+export function guestUsage(reports) {
+  return reports.map(({ provider, limits }) => ({
+    provider,
+    limits: limits.map(({ label, status, amount, window }) => ({
+      label,
+      status,
+      usedFraction: usedFraction(amount),
+      resetsAt: window?.resetsAt,
+    })),
+  }));
+}
+
+// Providers report a limit as fractions, as counts, or only as what remains.
+function usedFraction({ usedFraction, used, limit, remainingFraction }) {
+  if (usedFraction !== undefined) return usedFraction;
+  if (used !== undefined && limit) return used / limit;
+  return remainingFraction === undefined ? undefined : 1 - remainingFraction;
 }
 
 export function isWithin(path, root) {
@@ -261,6 +282,30 @@ export function parseAddSpec(raw) {
     return { path: raw.slice(0, idx), mode: raw.slice(idx + 1) };
   }
   return { path: raw, mode: "ro" };
+}
+
+// Whether a path shows on a terminal as what it is, without control or invisible characters.
+const isPlain = (path) => /^\/\P{C}*$/u.test(path);
+
+// The guest's request to start its session again with other access. The guest writes this,
+// so whatever widens access is still asked about on the host.
+export function parseReload(text) {
+  const { action, value, resumeSessionId } = JSON.parse(text);
+  const resumeId = /^[0-9a-zA-Z-]{8,64}$/.test(resumeSessionId ?? "") ? resumeSessionId : null;
+  if (action === "memory") return { resumeId, memory: parseMemoryMode(String(value)) };
+  if (action === "add-dir") {
+    if (!isPlain(String(value))) throw new Error("invalid folder in the session's request");
+    return { resumeId, addDir: String(value) };
+  }
+  return { resumeId, net: parseNetPolicy(String(value)) };
+}
+
+// Why a running session cannot be allowed to change `dir`, a real path, or null if it can.
+// A root itself would open every project, with the hooks that git runs on the host.
+export function addDirProblem(dir, roots) {
+  if (!isPlain(dir)) return "that folder's name has invisible characters";
+  if (roots.some((root) => dir !== root && isWithin(dir, root))) return null;
+  return `only folders inside ${roots.join(" or ")} can be made writable`;
 }
 
 function stripTomlComment(line) {

@@ -4,6 +4,7 @@
 //                    DNS-rebinding protection, blocks LAN/Tailscale/metadata IPs)
 //   2. v.sock_4000 : omp auth-gateway bridge. The host adds the gateway token, and
 //                    the gateway makes the provider call, so no credential enters the VM.
+//                    Usage limits come without the accounts they belong to.
 //                    /temenos-local/ reaches on-device models instead, even with net=off
 //   3. v.sock_4001 : Guest control/status socket (read status + non-escalating net downgrades,
 //                    and the session's web servers, see ports.mjs)
@@ -25,6 +26,7 @@ import { createLocalLlmManager, parseLocalLlmRoute } from "./local-llm.mjs";
 import { createPortSharer } from "./ports.mjs";
 import {
   formatNetPolicy,
+  guestUsage,
   isBlockedIp,
   isHostAllowed,
   isNetEscalation,
@@ -113,6 +115,17 @@ function writeHttpError(socket, code, reason, detail = "") {
       `Content-Type: text/plain\r\n` +
       `Content-Length: ${Buffer.byteLength(body)}\r\n` +
       `X-Temenos-Reason: ${reason.toLowerCase().replace(/\s+/g, "-")}\r\n` +
+      `Connection: close\r\n\r\n${body}`,
+  );
+}
+
+function writeJson(socket, value) {
+  const body = JSON.stringify(value);
+  socket.resume();
+  socket.end(
+    `HTTP/1.1 200 OK\r\n` +
+      `Content-Type: application/json\r\n` +
+      `Content-Length: ${Buffer.byteLength(body)}\r\n` +
       `Connection: close\r\n\r\n${body}`,
   );
 }
@@ -303,6 +316,22 @@ export async function createTemenosDaemon(options = {}) {
     return existsSync(gatewayTokenPath) ? readFileSync(gatewayTokenPath, "utf8").trim() : "";
   }
 
+  async function sendUsage(client, token) {
+    let accounts;
+    try {
+      const res = await fetch(`http://127.0.0.1:${gatewayPort}/v1/usage`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      accounts = guestUsage((await res.json()).reports);
+    } catch (err) {
+      writeHttpError(client, 502, "Usage unavailable", `Usage unavailable: ${err.message}`);
+      return;
+    }
+    writeJson(client, { accounts });
+  }
+
   async function bridgeLocalLlm(client, session, { method, version, headerLines, bodyPrefix, route }) {
     if (!route.ok) {
       writeHttpError(client, route.code, route.reason);
@@ -356,9 +385,9 @@ export async function createTemenosDaemon(options = {}) {
         }
         const [, method, path, version] = m;
         // On-device models answer even with net=off: nothing leaves this machine.
-        const route = parseLocalLlmRoute(path);
-        if (route) {
-          await bridgeLocalLlm(client, session, { method, version, headerLines, bodyPrefix, route });
+        const localRoute = parseLocalLlmRoute(path);
+        if (localRoute) {
+          await bridgeLocalLlm(client, session, { method, version, headerLines, bodyPrefix, route: localRoute });
           return;
         }
         if (session.net.kind === "off") {
@@ -368,6 +397,17 @@ export async function createTemenosDaemon(options = {}) {
         const token = readGatewayToken();
         if (!token) {
           writeHttpError(client, 502, "Host omp auth-gateway has no token yet");
+          return;
+        }
+        // These two describe the user's accounts. The gateway resolves "/v1/./usage" and
+        // absolute URLs before it picks a route, so compare what it will see.
+        const route = URL.parse(path, "http://gateway")?.pathname;
+        if (route === "/v1/usage") {
+          await sendUsage(client, token);
+          return;
+        }
+        if (!route || route === "/v1/credentials/check") {
+          writeHttpError(client, 403, "Not available in a sandbox");
           return;
         }
         const forwarded = rewriteHead(reqLine, headerLines, ["authorization", "x-api-key", "host"], [

@@ -1,8 +1,8 @@
-# Temenos: Gondolin-inspired NixOS microVM precinct for omp.
-# Runs Linux omp inside a vsock-only microVM (vfkit on macOS, cloud-hypervisor
-# on Linux). Every session shares one warm VM and gets its own namespace, network
-# policy, and memory setting. The host's omp auth-gateway makes the LLM calls, so
-# no credential enters the VM. --darwin (nono) is the native escape hatch.
+# temenos runs omp in a NixOS microVM that reaches the host only over vsock (vfkit
+# on macOS, cloud-hypervisor on Linux). Every session shares one warm VM and gets
+# its own namespace, network policy, and memory setting. The host's omp auth-gateway
+# makes the LLM calls, so no credential enters the VM. --darwin runs omp on macOS
+# itself, under nono.
 {
   config,
   host,
@@ -218,7 +218,7 @@ let
 in
 {
   options.my.ai.sandbox = {
-    enable = lib.mkEnableOption "temenos NixOS microVM precinct for omp";
+    enable = lib.mkEnableOption "temenos, which runs omp in a NixOS microVM";
 
     brokerPort = lib.mkOption {
       type = lib.types.port;

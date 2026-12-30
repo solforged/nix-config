@@ -14,6 +14,10 @@ let
   valeConfig = ./vale.ini;
   typosConfig = ../../../.typos.toml;
   dreamPrompt = ./dream-prompt.md;
+  instructions = {
+    memo = ./instructions.md;
+    hy = ./instructions-hy.md;
+  };
 
   pad2 = n: if n < 10 then "0${toString n}" else toString n;
 
@@ -126,6 +130,19 @@ in
       description = "Compiled memo CLI package from the memory-wiki flake.";
     };
 
+    tool = lib.mkOption {
+      type = lib.types.enum [
+        "memo"
+        "hy"
+      ];
+      default = "memo";
+      description = ''
+        What agents are told to use as memory. `hy` comes from
+        ~/src/hypomnema/scripts/install, not from this flake, and replaces memo's
+        wake and recall in every harness. The memo CLI is there with either.
+      '';
+    };
+
     dataDir = lib.mkOption {
       type = lib.types.str;
       default = "${config.hm.home.homeDirectory}/wiki";
@@ -145,8 +162,8 @@ in
       harvest = {
         enable = lib.mkOption {
           type = lib.types.bool;
-          default = true;
-          description = "Periodically harvest local agy/omp/claude transcripts into immutable ~/wiki/spool/*.json batches.";
+          default = false;
+          description = "Periodically harvest local agy/omp/claude transcripts into immutable ~/wiki/spool/*.json batches. Only the nightly dream reads them.";
         };
 
         intervalSeconds = lib.mkOption {
@@ -220,7 +237,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    my.ai.extraInstructions = builtins.readFile ./instructions.md;
+    my.ai.extraInstructions = builtins.readFile instructions.${cfg.tool};
 
     hm = lib.mkMerge [
       {
@@ -234,15 +251,16 @@ in
             MEMO_TYPOS_CONFIG = "${typosConfig}";
           };
 
-          file = {
-            ".local/bin/nix-config-memory-wake".source = lib.getExe wakeHookBin;
-          }
-          // lib.optionalAttrs dreamCfg.harvest.enable {
-            ".local/bin/nix-config-memory-harvest".source = lib.getExe harvestBin;
-          }
-          // lib.optionalAttrs dreamCfg.runner.enable {
-            ".local/bin/nix-config-memory-dream".source = lib.getExe dreamBin;
-          };
+          file =
+            lib.optionalAttrs (cfg.tool == "memo") {
+              ".local/bin/nix-config-memory-wake".source = lib.getExe wakeHookBin;
+            }
+            // lib.optionalAttrs dreamCfg.harvest.enable {
+              ".local/bin/nix-config-memory-harvest".source = lib.getExe harvestBin;
+            }
+            // lib.optionalAttrs dreamCfg.runner.enable {
+              ".local/bin/nix-config-memory-dream".source = lib.getExe dreamBin;
+            };
         };
       }
       (lib.mkIf (cfg.obsidianSync.enable && host.isDarwin) {

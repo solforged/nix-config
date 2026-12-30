@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   accessFlags,
+  addDirProblem,
   classifyCwd,
   DEFAULT_CONFIG,
   deniedOverlap,
@@ -17,6 +18,7 @@ import {
   parseCliArgs,
   parseNetPolicy,
   parseProjectConfig,
+  parseReload,
   planMounts,
   sessionBucket,
 } from "./policy.mjs";
@@ -198,6 +200,25 @@ test("a session started again from its access flags has the same access", () => 
     for (const project of [{ memory: "off", net: parseNetPolicy("off"), scope: "cwd" }, { memory: "rw", net: parseNetPolicy("open") }]) {
       assert.deepEqual(mergePolicy(DEFAULT_CONFIG, project, opts), { ...access, cow: false });
     }
+  }
+});
+
+test("a session can ask for one more project, but not for a disguised or wider folder", () => {
+  const ask = (value) => parseReload(JSON.stringify({ action: "add-dir", value, resumeSessionId: "01a29c74-baaf" }));
+  assert.deepEqual(ask("/Users/me/src/a b"), { resumeId: "01a29c74-baaf", addDir: "/Users/me/src/a b" });
+  for (const path of ["src/a", "/src/a\x1b[2K", "/src/a\u009b2K", "/src/\u202eb", undefined]) {
+    assert.throws(() => ask(path));
+  }
+  assert.deepEqual(parseReload('{"action":"net","value":"off","resumeSessionId":"$(x)"}'), {
+    resumeId: null,
+    net: { kind: "off" },
+  });
+
+  const problem = (dir) => addDirProblem(dir, ["/Users/me/src", "/Users/me/checkouts"]);
+  assert.equal(problem("/Users/me/src/pinax"), null);
+  assert.equal(problem("/Users/me/checkouts/fix"), null);
+  for (const dir of ["/Users/me/src", "/Users/me", "/Users/me/src-old/a", "/etc", "/Users/me/src/\u200bpinax"]) {
+    assert.notEqual(problem(dir), null);
   }
 });
 

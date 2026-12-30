@@ -139,6 +139,22 @@ let
     system = guestSystem;
     modules = [
       inputs.microvm.nixosModules.microvm
+      # Every session shares this VM, so one heavy command must not stall the others.
+      {
+        # Compressed, so that idle memory makes room.
+        zramSwap.enable = true;
+        systemd = {
+          # When what ran in the last second no longer fits in memory, the kernel ends the
+          # largest process. Otherwise everything crawls, and sessions lose their models.
+          tmpfiles.rules = [ "w /sys/kernel/mm/lru_gen/min_ttl_ms - - - - 1000" ];
+          # Nix builds run outside the sessions that ask for them.
+          services.nix-daemon.serviceConfig.Slice = "nix.slice";
+          slices.nix.sliceConfig = {
+            CPUWeight = 20; # sessions have 100
+            MemoryMax = "60%";
+          };
+        };
+      }
       {
         system.stateVersion = "26.11";
         networking = {
@@ -152,7 +168,7 @@ let
           inherit vcpu mem;
           interfaces = [ ];
           # On Linux hosts, mount the host /nix/store read-only via virtiofs
-          # for zero duplication. On macOS, package the guest closure into a
+          # instead of copying it. On macOS, package the guest closure into a
           # read-only erofs store disk and layer a persistent ext4 overlay.
           storeOnDisk = hostIsDarwin;
           registerClosure = hostIsDarwin;

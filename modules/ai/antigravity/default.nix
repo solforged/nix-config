@@ -59,10 +59,16 @@ in
               SessionStart = [
                 {
                   type = "command";
-                  command = "~/.local/bin/nix-config-memory-wake --harness agy";
+                  command =
+                    if aiCfg.memory.tool == "hy" then
+                      "~/.local/bin/hy rules --harness agy"
+                    else
+                      "~/.local/bin/nix-config-memory-wake --harness agy";
                   timeout = 10;
                 }
               ];
+            }
+            // lib.optionalAttrs (aiCfg.memory.tool == "memo") {
               PreInvocation = [
                 {
                   type = "command";
@@ -76,7 +82,8 @@ in
             "memory-wiki"
             "tessera"
           ]
-          ++ lib.optional (!aiCfg.memory.enable) "memory-wake";
+          ++ lib.optional (!aiCfg.memory.enable) "memory-wake"
+          ++ lib.optional (aiCfg.memory.tool == "hy") "memory-wake.PreInvocation";
           mode = "600";
         };
 

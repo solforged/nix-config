@@ -80,10 +80,17 @@ let
         "hooks"
         "SessionStart"
       ];
-      value = [ (hook "~/.local/bin/nix-config-memory-wake --harness claude" 10) ];
+      value = [
+        (hook (
+          if aiCfg.memory.tool == "hy" then
+            "~/.local/bin/hy rules --harness claude"
+          else
+            "~/.local/bin/nix-config-memory-wake --harness claude"
+        ) 10)
+      ];
     }
     {
-      enable = aiCfg.memory.enable;
+      enable = aiCfg.memory.enable && aiCfg.memory.tool == "memo";
       path = [
         "hooks"
         "UserPromptSubmit"

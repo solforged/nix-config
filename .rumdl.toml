@@ -8,3 +8,4 @@ disable = [
 "modules/shell/cli/tealdeer/pages/*.patch.md" = ["MD041"]
 # Appended onto AGENTS.md as a level-2 section.
 "modules/ai/memory/instructions.md" = ["MD041"]
+"modules/ai/memory/instructions-hy.md" = ["MD041"]

@@ -39,6 +39,7 @@ import { WEB_PORTS } from "./ports.mjs";
 import { forgetCommand, resumeCommand, SessionOutput } from "./resume.mjs";
 import {
   accessFlags,
+  addDirProblem,
   classifyCwd,
   DEFAULT_CONFIG,
   deniedOverlap,
@@ -50,9 +51,9 @@ import {
   isWithin,
   mergePolicy,
   parseCliArgs,
-  parseMemoryMode,
   parseNetPolicy,
   parseProjectConfig,
+  parseReload,
   planMounts,
   sessionBucket,
 } from "./policy.mjs";
@@ -616,7 +617,7 @@ async function bootMicroVm({ manifest, runDir, portalDir, shares, nixDisk, cache
     return { pid: child.pid, helperPids: [] };
   }
 
-  // Linux: cloud-hypervisor + virtiofsd (mounts host /nix/store RO for zero duplication).
+  // Linux: cloud-hypervisor, with virtiofsd sharing the host's /nix/store read-only.
   const helperPids = [];
   const fsSpecs = [];
   const allShares = [{ tag: "ro-store", dir: "/nix/store", extra: [] }, ...shares];
@@ -1177,14 +1178,24 @@ function carryTranscript(id, from, to) {
 function takeReloadRequest(path) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size > 4096) return null;
-  const req = JSON.parse(readFileSync(path, "utf8"));
+  const text = readFileSync(path, "utf8");
   rmSync(path, { force: true });
-  const resumeId = String(req.resumeSessionId ?? "");
-  const change =
-    req.action === "memory"
-      ? { memory: parseMemoryMode(String(req.value)) }
-      : { net: parseNetPolicy(String(req.value)) };
-  return { ...change, resumeId: /^[0-9a-zA-Z-]{8,64}$/.test(resumeId) ? resumeId : null };
+  return parseReload(text);
+}
+
+// The real folder a running session asked to change, or null after saying why it can't.
+function requestedFolder(path) {
+  try {
+    const dir = resolveBringIn(path);
+    if (!statSync(dir).isDirectory()) throw new Error(`not a folder: ${path}`);
+    const problem = addDirProblem(dir, [SRC, CHECKOUTS]);
+    if (problem) throw new Error(problem);
+    return dir;
+  } catch (err) {
+    // omp is about to take over the screen again.
+    askHostYesNo(`temenos: ${err.message}. Press Enter to go back.`);
+    return null;
+  }
 }
 
 async function startIsolatedVm({ manifest, sessionId, repo, bucket, privKey }) {
@@ -1377,9 +1388,11 @@ async function runSession(opts, command = "omp") {
     ? [{ host: repo, guest: "/host/work" }]
     : warmShares().map((share) => ({ host: share.dir, guest: share.guest }));
   const writable = [repo, ...mounted.filter((a) => a.mode === "rw").map((a) => a.path)].filter(Boolean);
-  const gitGuards = writable
-    .flatMap(gitMounts)
-    .filter((mount) => existsSync(mount.path) && shares.some((share) => isWithin(mount.path, share.host)));
+  const guardsFor = (dirs) =>
+    dirs
+      .flatMap(gitMounts)
+      .filter((mount) => existsSync(mount.path) && shares.some((share) => isWithin(mount.path, share.host)));
+  const gitGuards = guardsFor(writable);
   if (writable.some((dir) => lstatSync(join(dir, ".git"), { throwIfNoEntry: false })?.isFile()) && gitGuards.length < 2) {
     console.error("temenos: this checkout keeps its git data outside the sandbox, so git will not work in it");
   }
@@ -1416,10 +1429,18 @@ async function runSession(opts, command = "omp") {
       dest: dir,
       deps: findDependencyDirs(dir),
     }));
+  const isVisible = (path) => mountsFor(session.memory).some((m) => isWithin(path, m.dest));
   // Where the session finds a host file: in place if it can see it, else as a copy.
   const share = (path) => {
     const real = resolveBringIn(path);
-    return mountsFor(session.memory).some((m) => isWithin(real, m.dest)) ? real : stage(real);
+    return isVisible(real) ? real : stage(real);
+  };
+  // From the next start on, this session can change `path` too.
+  const makeWritable = (path) => {
+    mounted.push({ path, mode: "rw" });
+    addFlags.push({ path, mode: "rw" });
+    writable.push(path);
+    gitGuards.push(...guardsFor([path]));
   };
   let ompArgs = shareFileArgs(opts.ompArgs, share);
   let exitCode = 0;
@@ -1490,6 +1511,7 @@ async function runSession(opts, command = "omp") {
         exitCode === RELOAD_EXIT_CODE ? takeReloadRequest(join(portal, "ctl", "reload.json")) : null;
       if (!reload) break;
 
+      ompArgs = reload.resumeId ? ["--resume", reload.resumeId] : [];
       if (reload.memory && !isolated) {
         const allowed =
           !isMemoryEscalation(session.memory, reload.memory) ||
@@ -1508,10 +1530,14 @@ async function runSession(opts, command = "omp") {
             `temenos: allow network (${formatNetPolicy(session.net)} -> ${formatNetPolicy(reload.net)})? [y/N]`,
           );
         if (allowed) session.net = reload.net;
+      } else if (reload.addDir && !isolated) {
+        const dir = requestedFolder(reload.addDir);
+        if (dir && askHostYesNo(`temenos: let this session change files in ${dir}? [y/N]`)) makeWritable(dir);
+        // After a "no", omp still adds the folder if the session can read it.
+        if (dir && isVisible(dir)) ompArgs.push("--add-dir", dir);
       }
       lease.update();
       reportResume();
-      ompArgs = reload.resumeId ? ["--resume", reload.resumeId] : [];
     }
   } finally {
     lease.release();
@@ -1594,7 +1620,7 @@ async function cmdStatus() {
 }
 
 function printHelp() {
-  console.log(`temenos — NixOS microVM precinct for omp
+  console.log(`temenos: run omp in a NixOS microVM
 
 Usage:
   omp [flags] [omp-args...]          Launch omp inside the warm Linux microVM
@@ -1622,7 +1648,9 @@ network policy is "open". Ports: ${WEB_PORTS}.
 Inside omp:
   Drop or paste a file     Share it: a copy goes to /in unless the session already sees it
   Ctrl+Alt+M               Toggle memory (rw <-> off) with host-confirmed escalation
-  Ctrl+Alt+N               Cycle network policy (open -> llm-only -> off -> open)`);
+  Ctrl+Alt+N               Cycle network policy (open -> llm-only -> off -> open)
+  /add-dir <folder>        Let the session change another project too, once you confirm
+  /temenos usage           Show how much of your provider limits is used`);
 }
 
 async function main() {

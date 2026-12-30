@@ -1,4 +1,4 @@
-// Inside-precinct control extension for temenos.
+// Controls a temenos session from the omp running inside it.
 // Active only when TEMENOS_SESSION_ID is set (inside a temenos microVM).
 //
 // Keybinds:
@@ -6,11 +6,16 @@
 //   Ctrl+Alt+N : Cycle network policy (open -> llm-only -> off -> open;
 //                downgrades apply live with zero restart, upgrades ask host)
 //
+// `/add-dir` on a project the session can only read reloads it with that project writable,
+// once the user agrees on the host.
+//
 // The session's web servers open in the host's browser at the same port. When a port is
 // taken there, this tells the agent and the user which one replaces it.
 
-import { existsSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, writeFileSync } from "node:fs";
 import net from "node:net";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
 const RELOAD_EXIT_CODE = 42;
@@ -61,6 +66,46 @@ function sharedPorts(sockPath: string): Promise<Record<string, number>> {
   return promise;
 }
 
+interface AccountUsage {
+  provider: string;
+  limits: { label: string; status?: string; usedFraction?: number; resetsAt?: number }[];
+}
+
+// Time left rather than a clock time: the sandbox does not know the user's time zone.
+function timeUntil(ms: number): string {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
+// The host leaves out whose accounts these are, so several with one provider get numbers.
+function formatUsage(accounts: AccountUsage[]): string {
+  if (accounts.length === 0) return "No provider reports usage limits.";
+  const seen = new Map<string, number>();
+  return accounts
+    .map(({ provider, limits }) => {
+      const n = (seen.get(provider) ?? 0) + 1;
+      seen.set(provider, n);
+      const several = accounts.filter(a => a.provider === provider).length > 1;
+      const lines = limits.map(({ label, status, usedFraction, resetsAt }) => {
+        const facts = [usedFraction === undefined ? "use not reported" : `${Math.round(usedFraction * 100)}% used`];
+        if (status && status !== "ok" && status !== "unknown") facts.push(status);
+        if (resetsAt) facts.push(`resets in ${timeUntil(resetsAt - Date.now())}`);
+        return `  ${label}: ${facts.join(" · ")}`;
+      });
+      return [several ? `${provider} (account ${n})` : provider, ...lines].join("\n");
+    })
+    .join("\n");
+}
+
+async function fetchUsage(): Promise<AccountUsage[]> {
+  const res = await fetch(`${process.env.TEMENOS_GATEWAY_URL}/v1/usage`);
+  if (!res.ok) throw new Error((await res.text()).trim());
+  const { accounts }: { accounts: AccountUsage[] } = await res.json();
+  return accounts;
+}
+
 function triggerHostReload(reloadFile: string, payload: Record<string, unknown>, ctx: ExtensionContext): void {
   // omp saves a chat with its first message; before that there is nothing to resume.
   const file = ctx.sessionManager.getSessionFile();
@@ -71,9 +116,24 @@ function triggerHostReload(reloadFile: string, payload: Record<string, unknown>,
   process.exit(RELOAD_EXIT_CODE);
 }
 
-// Compact monochrome precinct badge matching Tern's native composer facts.
-// Default warm session (src, rw, open) renders as a single outline hexagon `⬡`;
-// active restrictions appear beside it (`⬡ ⊘mem · llm`, `⬢ iso · ⊘net`, etc.).
+// The project named by a typed `/add-dir`, if this session cannot change it yet.
+function lockedProject(typed: string, cwd: string): string | undefined {
+  const arg = /^\/add-dir\s+(.+)$/.exec(typed.trim())?.[1];
+  if (!arg) return undefined;
+  const path = /^(["'])(.*)\1$/.exec(arg)?.[2] ?? arg.replace(/\\(.)/g, "$1");
+  const dir = resolve(cwd, path.replace(/^~(?=\/|$)/, homedir()));
+  // The host shares nothing else writable, so omp can answer for other folders.
+  if (!["src", "checkouts"].some(root => dir.startsWith(join(homedir(), root, "/")))) return undefined;
+  try {
+    accessSync(dir, constants.W_OK);
+    return undefined;
+  } catch {
+    return dir;
+  }
+}
+
+// The session's badge in the status bar: just `⬡` by default, with any restrictions
+// beside it (`⬡ ⊘mem · llm`, `⬢ iso · ⊘net`, etc.).
 function formatPrecinctBadge(scope: string, memory: string, netPolicy: string): string {
   const icon = scope === "isolated" ? "⬢" : "⬡";
   const tags: string[] = [];
@@ -202,6 +262,16 @@ export default function temenosExtension(pi: ExtensionAPI): void {
     await reportChat(ctx);
   });
 
+  // omp alone would add the folder for reading only: what a session can change is settled
+  // when it starts.
+  pi.on("input", (event, ctx) => {
+    const dir = currentScope === "isolated" ? undefined : lockedProject(event.text, ctx.cwd);
+    if (!dir) return undefined;
+    if (ctx.isIdle()) triggerHostReload(reloadFile, { action: "add-dir", value: dir }, ctx);
+    ctx.ui.notify("Adding a folder restarts the session. Try again when the agent is done.", "warning");
+    return { handled: true };
+  });
+
   pi.on("tool_result", async (_event, ctx) => {
     await reportChat(ctx);
     const additionalContext = await movedPorts(ctx);
@@ -230,7 +300,7 @@ export default function temenosExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("temenos", {
-    description: "Inspect or change temenos precinct policy (status | mem <rw|ro|off> | net <policy>)",
+    description: "Show or change what this session can access (status | usage | mem <rw|ro|off> | net <policy>)",
     handler: async (args, ctx) => {
       const parts = args.trim().split(/\s+/).filter(Boolean);
       const sub = parts[0] || "status";
@@ -240,6 +310,14 @@ export default function temenosExtension(pi: ExtensionAPI): void {
           `temenos ${sessionId}: scope=${currentScope} mem=${currentMem} net=${currentNet}`,
           "info",
         );
+        return;
+      }
+      if (sub === "usage") {
+        try {
+          ctx.ui.notify(formatUsage(await fetchUsage()), "info");
+        } catch (err) {
+          ctx.ui.notify(`temenos: ${err instanceof Error ? err.message : err}`, "error");
+        }
         return;
       }
       if (sub === "mem" || sub === "memory") {
@@ -256,7 +334,7 @@ export default function temenosExtension(pi: ExtensionAPI): void {
         await applyNet(next, ctx);
         return;
       }
-      ctx.ui.notify("usage: /temenos [status | mem <rw|ro|off> | net <policy>]", "warning");
+      ctx.ui.notify("usage: /temenos [status | usage | mem <rw|ro|off> | net <policy>]", "warning");
     },
   });
 }

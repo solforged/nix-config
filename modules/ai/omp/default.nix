@@ -35,7 +35,7 @@ let
   ]
   ++ lib.optional aiCfg.local.glimmer.enable "muse-glimmer.ts"
   ++ lib.optional aiCfg.local.glimmerGguf.enable "llama-glimmer.ts"
-  ++ lib.optional aiCfg.memory.enable "memory-wake.ts"
+  ++ lib.optional (aiCfg.memory.enable && aiCfg.memory.tool == "memo") "memory-wake.ts"
   ++ lib.optional aiCfg.sandbox.enable "temenos.ts";
 
   themeDir = "${themeCfg.source}/omp";
