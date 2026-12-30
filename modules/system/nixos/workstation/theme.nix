@@ -21,6 +21,33 @@ let
   # the links below follow my.theme.name instead and leave saved picks alone.
   duxThemeDir = "/etc/dux-theme";
 
+  palette = lib.importTOML "${themeCfg.source}/palettes/${themeCfg.name}-dark.toml";
+
+  # Adwaita with gold folders, the same in light and dark.
+  icons = pkgs.runCommand "solforge-icons" { } ''
+    theme="$out/share/icons/Solforge"
+    mkdir -p "$theme/scalable/places"
+    cp ${pkgs.writeText "index.theme" ''
+      [Icon Theme]
+      Name=Solforge
+      Inherits=Adwaita,hicolor
+      Directories=scalable/places
+
+      [scalable/places]
+      Context=Places
+      Size=128
+      MinSize=8
+      MaxSize=512
+      Type=Scalable
+    ''} "$theme/index.theme"
+    cd ${pkgs.adwaita-icon-theme}/share/icons/Adwaita/scalable/places
+    for icon in $(grep -l '#438de6' *.svg); do
+      sed -e 's/#\(62a0ea\|438de6\)/${palette.brown}/g' \
+        -e 's/#\(a4caee\|afd4ff\|c0d5ea\)/${palette.accent}/g' \
+        "$icon" > "$theme/scalable/places/$icon"
+    done
+  '';
+
   # Widget options sit flat on the entry. An absent option reads its default from
   # BarWidgetDefaults.js (SettingsData.widgetOption), so only the ones that differ
   # are listed.
@@ -162,6 +189,29 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
+    # Text at boot and on the other consoles.
+    console.colors = map (color: lib.removePrefix "#" palette.${color}) [
+      "background"
+      "red"
+      "green"
+      "yellow"
+      "blue"
+      "magenta"
+      "cyan"
+      "foreground"
+      "muted"
+      "bright_red"
+      "bright_green"
+      "bright_yellow"
+      "bright_blue"
+      "bright_magenta"
+      "bright_cyan"
+      "bright_foreground"
+    ];
+
+    # The notes in ~/wiki are set in Inter.
+    fonts.packages = [ pkgs.inter ];
+
     environment.etc = {
       "dux-theme/theme.json".source = "${themeCfg.source}/dux/${themeCfg.name}.json";
       "dux-theme/dark".source = "${themeCfg.source}/wallpapers/${themeCfg.name}-dark";
@@ -211,8 +261,8 @@ in
       gtk = {
         enable = true;
         iconTheme = {
-          name = "Adwaita";
-          package = pkgs.adwaita-icon-theme;
+          name = "Solforge";
+          package = icons;
         };
         font = {
           inherit (sans) name;
@@ -233,7 +283,7 @@ in
 
       dconf.settings = {
         "org/gnome/desktop/interface" = {
-          icon-theme = "Adwaita";
+          icon-theme = "Solforge";
           gtk-enable-primary-paste = true;
           monospace-font-name = "${mono.name} 11";
         };
