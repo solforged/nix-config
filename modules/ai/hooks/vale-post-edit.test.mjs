@@ -55,6 +55,7 @@ test("CLI reports newly introduced prose alerts with exit 2 and ignores non-pros
       stub,
       `#!/bin/sh
 if printf '%s' "$*" | grep -q -- '--ext='; then
+  cat >/dev/null # Exiting with input unread can fail the hook's write (EPIPE).
   printf '{}'
 else
   printf '{"doc.md":[{"Check":"LLMTics.Vocabulary","Match":"delve","Line":1,"Span":[1,5],"Severity":"warning","Message":"avoid delve"}]}'
