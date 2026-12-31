@@ -51,9 +51,9 @@
     # Always-on Hermes Agent gateway isolated inside a NixOS MicroVM behind
     # Tailscale Services (https://hermes.ostrich-rigel.ts.net).
     ai.hermes.gateway = {
-      enable = true;
+      enable = false;
       publicUrl = "https://hermes.ostrich-rigel.ts.net";
-      nota.enable = true;
+      nota.enable = false;
     };
     # Headless management over Tailscale: Tern remote (UDP 8376), the
     # verified signed-pull daemon, and the Bulla trust hub (signing + ntfy).

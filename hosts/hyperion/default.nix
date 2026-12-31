@@ -10,8 +10,8 @@
   my = {
     ai = {
       hermes = {
-        enable = true;
-        desktop.enable = true;
+        enable = false;
+        desktop.enable = false;
       };
       local = {
         parakeet.enable = true;

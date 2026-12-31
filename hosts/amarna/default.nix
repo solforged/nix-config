@@ -84,9 +84,9 @@ in
   my = {
     ai = {
       hermes = {
-        enable = true;
-        desktop.enable = true;
-        nota.enable = true;
+        enable = false;
+        desktop.enable = false;
+        nota.enable = false;
       };
       local = {
         parakeet.enable = true;
