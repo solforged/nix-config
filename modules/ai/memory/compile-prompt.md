@@ -14,12 +14,16 @@ Skip routine debugging noise, trivial lookups, and formatting chatter. Never cop
 
 Capture substantive non-work discussions (reading, philology, history, philosophy, personal research, health, or finances) and durable cross-project engineering decisions, trade-offs, or investigations:
 
-- Route pages into the five OKF concept directories:
-  - `projects/` (`type: project`) for systems, repositories, and builds owned by the user.
-  - `concepts/` (`type: concept`) for reusable ideas, frameworks, distinctions, and motifs.
-  - `entities/` (`type: entity`) for named works, people, places, organizations, and tools.
-  - `investigations/` (`type: investigation`) for open-ended research questions and multi-session comparisons.
-  - `interests/` (`type: interest`) for broader reading threads, domains, and ongoing curiosities.
+- Store all durable pages flat inside `notes/` with immutable UTC Denote filenames minted via `nota id --slug <short-slug>` (`notes/YYYYMMDDTHHMMSS--short-slug.md`), rather than routing across legacy category folders.
+- Choose the appropriate orthogonal `type:` frontmatter value:
+  - `project` for systems, repositories, and builds owned by the user.
+  - `investigation` for open-ended research questions and multi-session comparisons.
+  - `map` for curated entry points, outlines, and research trails.
+  - `claim` for atomic propositional notes arguing or explaining one concrete claim or mechanism.
+  - `debate` for cross-examination notes contrasting competing perspectives on shared evidence.
+  - `reference` for reusable factual anchors (tables, chronologies, philology glossaries, cheatsheets).
+  - `concept` for standalone explanatory monographs.
+- Add 2–5 flat lowercase kebab-case YAML `tags:` per note (never duplicating canonical `type:` names), and link new notes from an appropriate `type: map` or related hub note when one exists.
 - Create or update a `status: draft` page when a topic has enough standalone synthesis to revisit later.
 - For brief unlisted local proper nouns (hosts, repos, or tools) that do not yet warrant a page, run `nota name <name> --is "<one-line definition>"`.
 
@@ -29,9 +33,9 @@ Capture substantive non-work discussions (reading, philology, history, philosoph
 - Preserve prose in `status: draft` pages with `generated.by: agent/study`. Do not rewrite or duplicate their explanations; only add relative cross-links or append new synthesis if later sessions revisit the topic.
 - Never edit `## Snapshot` or `## Working style` in `user.md`. Only add durable interests under `## Interests` when clearly warranted.
 - Refresh `now.md` directly when active focus or open threads changed, keeping it concise for thin session startup.
-- Include YAML 1.2 frontmatter on every concept page with `type`, `status: draft`, `description`, `sources`, `updated_at` (RFC 3339), and `generated` (`by: agent/compile` and RFC 3339 `at`), plus `stale_after` when time-sensitive.
+- Include YAML 1.2 frontmatter on every page in `notes/` with `title` (matching the `# ` heading), `type`, `status: draft`, `tags` (lowercase kebab-case), `description`, `sources`, `updated_at` (RFC 3339), and `generated` (`by: agent/compile` and RFC 3339 `at`), plus `stale_after` when time-sensitive.
 - Use American spelling, sentence-cased titles and headings, Oxford commas, plain prose, and standard relative Markdown links. Never use wikilinks.
-- Do not hand-edit `index.md`, subdirectory `index.md`, `entities/glossary.md`, or `daily/` logs; `nota render` updates those deterministically after this pass.
+- Do not hand-edit `index.md`, `notes/index.md`, `glossary.md`, or `daily/` logs; `nota render` updates those deterministically after this pass.
 - Prepend a concise `- [compile] ...` summary under `## YYYY-MM-DD` in `log.md` whenever you create or update pages.
 
 ## Verification

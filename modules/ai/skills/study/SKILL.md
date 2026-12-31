@@ -24,15 +24,15 @@ Guide interactive learning across both conceptual topics (philosophy, philology,
 3. Draft live in `$MEMORY_DIR` with a clear review-from-scratch structure:
    - After the first substantive exchange, write a standalone `status: draft` page. If the prompt looks like a quick single-turn lookup, confirm briefly before creating a new page.
    - Update and enrich that same draft in place as follow-up turns add distinctions, sources, examples, or open questions.
-   - Keep one atomic page per distinct concept, routed to `concepts/` (`type: concept`), `entities/` (`type: entity`), `interests/` (`type: interest`), `investigations/` (`type: investigation`), or `projects/` (`type: project`). Create a second linked draft only if a tangent grows into its own deep thread.
-   - Organize each concept page so it can be read cold months later. Cover core definition and intuition, original terms or etymology when relevant, distinctions against neighboring concepts, concrete examples or primary-source anchors, and open questions from the session.
+   - Keep one atomic note per distinct claim, debate, concept, or reference anchor inside flat `notes/`, named with `nota id --slug <short-slug>` (`notes/YYYYMMDDTHHMMSS--<slug>.md`) and classified via orthogonal `type:` (`claim`, `debate`, `reference`, `map`, `concept`, `investigation`, `project`, `entity`) plus 2–5 lowercase kebab-case `tags:`. Split out a linked claim or debate note whenever a distinct thread or competing perspective emerges.
+   - Organize each page so it can be read cold months later. Cover core definition and intuition, original terms or etymology when relevant, distinctions against neighboring concepts, concrete examples or primary-source anchors, and open questions from the session.
 4. Keep strict OKF v0.3 frontmatter, epistemic hygiene, and sync safety:
-   - Include YAML 1.2 frontmatter with `type`, `status: draft`, `description`, `sources`, `updated_at` (RFC 3339), and `generated` (`by: agent/study` and RFC 3339 `at`).
+   - Include YAML 1.2 frontmatter with `title` (matching `# ` heading), `type`, `status: draft`, `tags` (lowercase kebab-case, never duplicating `type`), `description`, `sources`, `updated_at` (RFC 3339), and `generated` (`by: agent/study` and RFC 3339 `at`).
    - Use American spelling, sentence-cased titles and headings, Oxford commas, plain prose, and standard relative Markdown links (never wikilinks).
    - Cite primary texts, passage numbers, historical dates, and classical or foreign-language quotes cleanly when verified via local files or web search. Mark any model-memory citation or detail `[unverified]` inline so `/tend` verifies it before promotion.
-   - Never edit a `status: stable` page directly. When new material bears on a `status: stable` page, prepend a concise suggested-update bullet under `## YYYY-MM-DD` in `log.md` instead, and leave promotion (`status: stable`, `verified_at`, `trust: human-reviewed`) to `/tend`.
+   - Never edit a `status: stable` page directly. When new material bears on a `status: stable` page, prepend a concise suggested-update bullet under `## YYYY-MM-DD` in `log.md` instead, and leave promotion (`status: stable`, `verified: [{ by: "human:sol", at: ... }]`) to `/tend`.
    - Record created or substantially updated drafts via `nota log "Studied <topic>; drafted <rel-path>" --tag study --see <rel-path>` and validate with `nota check`.
-   - Do not hand-edit `index.md`, subdirectory `index.md`, `entities/glossary.md`, or `daily/`, and do not run `nota render` during `/study`; `amarna`'s single-writer timer updates those rendered views.
+   - Do not hand-edit `index.md`, `notes/index.md`, `glossary.md`, or `daily/`, and do not run `nota render` during `/study`; `amarna`'s single-writer timer updates those rendered views.
 5. Offer opt-in flash cards at natural wrap-up (or whenever asked):
    - Run `nota card status` and `nota card list --all --deck <deck>` to reuse existing decks and avoid duplicate cards.
    - Propose 2-4 atomic candidate cards covering the key definitions, distinctions, or etymologies, setting `--from <relative-wiki-path>` so each card links back to its page. Run `nota card add` only for cards the user approves.
@@ -50,7 +50,7 @@ Guide interactive learning across both conceptual topics (philosophy, philology,
 4. At wrap-up, turn gaps into atomic flash cards:
    - Run `nota card status` and `nota card list --all --deck <deck>` to avoid duplicates.
    - Draft and add 5-10 atomic cards focused on the idioms, syntax traps, and invariants that caused hesitation or matter most when reviewing future diffs. Put a short real snippet (3-10 lines) in `--prompt`, keep `--answer` to 1-3 crisp sentences, put extra nuance in `--notes`, and point `--from` at `path:start-end`. Quote snippets so the shell leaves `$` and backticks intact.
-   - Draft a wiki page during code mode only when a durable cross-project concept or investigation warrants one (or when asked). If a follow-up study item emerged, offer to add a `- [ ] NEXT ...` task to the relevant `investigations/` page in `$MEMORY_DIR`.
+   - Draft a wiki page in `notes/` during code mode only when a durable cross-project concept or investigation warrants one (or when asked). If a follow-up study item emerged, offer to add a `- [ ] NEXT ...` task to the relevant `type: investigation` page in `$MEMORY_DIR/notes/`.
 
 ## Wrap-up
 
