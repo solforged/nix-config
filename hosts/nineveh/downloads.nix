@@ -73,6 +73,11 @@ in
           Interface = "tailscale0";
           InterfaceName = "tailscale0";
           DisableAutoTMMByDefault = false;
+          # Defaults (max_active_uploads=3, max_active_torrents=5) queued
+          # finished torrents behind stalledUP ones with no peers, so they
+          # never announced as seeding. Library is small; allow all active.
+          MaxActiveUploads = 10;
+          MaxActiveTorrents = 10;
         };
       };
     };
