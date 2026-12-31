@@ -11,7 +11,7 @@ Review `status: draft` pages (from nightly compilation or `/study`), recent `dai
 
 ## Inspect current state
 
-1. Run `nota check`, `nota find --unmapped`, `nota`, and `nota fact` to see `status: draft` pages, unmapped notes, emergent hubs, pages changed since verification, stale `stale_after` entries, waiting saved items, unreviewed facts, and any structural OKF v0.3 issues.
+1. Run `nota check`, `nota find --unmapped`, `nota graph maps`, `nota graph hubs`, `nota`, and `nota fact` to see `status: draft` pages, unmapped notes, oversized maps, emergent hubs, pages changed since verification, stale `stale_after` entries, waiting saved items, unreviewed facts, and any structural OKF v0.3 issues.
 2. Read `user.md`, `now.md`, root `index.md`, the newest section of `log.md`, any `status: draft` or unmapped pages, and recent `daily/` files (or the window named in the argument).
 
 ## Review, distill, and promote
@@ -22,12 +22,12 @@ Review `status: draft` pages (from nightly compilation or `/study`), recent `dai
 4. Refresh `now.md` with current focus and active threads, advancing `stale_after` by 7-14 days in `YYYY-MM-DD` or RFC 3339 format. Keep `now.md` brief enough for thin session startup.
 5. Review the facts Hermes learned from chats. List them with a proposed verdict for each (accept, reword, or forget), and wait for the user's answer. `nota open <id>` names the chat a fact came from. Write each accepted fact into the section of `user.md` where it fits, merging it with what is already there. Once that edit is saved, retire every accepted or forgotten fact with `nota fact <id> --gone`, so each one lives in a single place.
 6. Otherwise update `user.md` only when durable shifts in interests, background, or working style surfaced. Keep `## Snapshot` at 5-8 crisp lines.
-7. Store all durable notes flat inside `notes/` using Denote filenames (`nota id --slug <short-slug>`), matching YAML `title:` and `# ` heading, orthogonal `type:` (`map`, `claim`, `debate`, `reference`, `project`, `investigation`, `concept`, `entity`), lowercase kebab-case `tags:`, and standard relative Markdown links (never wikilinks). Weave unmapped notes (`nota find --unmapped`) into relevant `type: map` hubs or promote emergent clusters into a new `type: map`. Retire replaced pages with `status: deprecated` and a relative `superseded_by` path rather than deleting context silently.
+7. Store all durable notes flat inside `notes/` using Denote filenames (`nota id --slug <short-slug>`), matching YAML `title:` and `# ` heading, orthogonal `type:` (`map`, `claim`, `debate`, `reference`, `project`, `investigation`, `concept`, `entity`), lowercase kebab-case `tags:`, optional `parent:` on `type: map` notes to nest Cluster Maps under top-level Domain Maps, and standard relative Markdown links (never wikilinks). Weave unmapped notes (`nota find --unmapped`) into relevant maps, review any draft Cluster Maps created by nightly compilation, split oversized maps (>35 direct links) under a Domain Map, and inspect cross-domain links with `nota graph bridges`. Retire replaced pages with `status: deprecated` and a relative `superseded_by` path rather than deleting context silently.
 8. Prepend a brief `- [tend] ...` summary under `## YYYY-MM-DD` in `log.md`. Never add `type:` frontmatter to reserved `index.md` or `log.md` files.
 
 ## Verify
 
-1. Run `nota render` to regenerate `glossary.md`, `daily/`, off-wake `notes/index.md`, and bounded root `index.md`.
+1. Run `nota render` to regenerate `glossary.md`, `daily/`, and bounded root `index.md`.
 2. Run `nota check --strict` and fix any structural errors, broken relative links, stale dates, or unverified edits.
 3. Run advisory prose checks (`vale`, `rumdl`, `typos`) on edited pages if available, and tighten any flagged phrasing.
 4. Check `nota rules --mode thin` and `nota rules --mode rich` to confirm startup orientation stays compact and legible.

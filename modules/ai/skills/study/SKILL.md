@@ -19,7 +19,7 @@ Guide interactive learning across both conceptual topics (philosophy, philology,
 
 ## Conceptual study mode
 
-1. Read `$MEMORY_DIR/index.md` and run `nota find <topic>` before teaching so you build on existing wiki notes and avoid duplicates.
+1. Read `$MEMORY_DIR/index.md` and run `nota find --notes <topic>` (or `nota graph maps`) before teaching so you build on existing wiki notes and avoid duplicates.
 2. Teach with a clear direct explanation first: core intuition, etymology or original terms when relevant (such as Greek or Latin forms), contrasts with neighboring ideas, concrete examples, and primary-source anchors. Include a brief comprehension check when helpful, and shift to Socratic probing if the user is reviewing familiar material or asks to be quizzed.
 3. Draft live in `$MEMORY_DIR` with a clear review-from-scratch structure:
    - After the first substantive exchange, write a standalone `status: draft` page. If the prompt looks like a quick single-turn lookup, confirm briefly before creating a new page.
@@ -32,7 +32,7 @@ Guide interactive learning across both conceptual topics (philosophy, philology,
    - Cite primary texts, passage numbers, historical dates, and classical or foreign-language quotes cleanly when verified via local files or web search. Mark any model-memory citation or detail `[unverified]` inline so `/tend` verifies it before promotion.
    - Never edit a `status: stable` page directly. When new material bears on a `status: stable` page, prepend a concise suggested-update bullet under `## YYYY-MM-DD` in `log.md` instead, and leave promotion (`status: stable`, `verified: [{ by: "human:sol", at: ... }]`) to `/tend`.
    - Record created or substantially updated drafts via `nota log "Studied <topic>; drafted <rel-path>" --tag study --see <rel-path>` and validate with `nota check`.
-   - Do not hand-edit `index.md`, `notes/index.md`, `glossary.md`, or `daily/`, and do not run `nota render` during `/study`; `amarna`'s single-writer timer updates those rendered views.
+   - Do not hand-edit `index.md`, `glossary.md`, or `daily/`, and do not run `nota render` during `/study`; `amarna`'s single-writer timer updates those rendered views.
 5. Offer opt-in flash cards at natural wrap-up (or whenever asked):
    - Run `nota card status` and `nota card list --all --deck <deck>` to reuse existing decks and avoid duplicate cards.
    - Propose 2-4 atomic candidate cards covering the key definitions, distinctions, or etymologies, setting `--from <relative-wiki-path>` so each card links back to its page. Run `nota card add` only for cards the user approves.

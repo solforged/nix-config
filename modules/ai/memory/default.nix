@@ -211,7 +211,7 @@ in
       intervalMinutes = lib.mkOption {
         type = lib.types.int;
         default = 20;
-        description = "Minutes between periodic deterministic renders of glossary.md, daily/, notes/index.md, and bounded index.md.";
+        description = "Minutes between periodic deterministic renders of glossary.md, daily/, and bounded root index.md.";
       };
     };
 
