@@ -125,7 +125,7 @@ in
       ];
 
       activation = {
-        # Preserve /model and preset edits outside the managed local roles.
+        # Apply seeded defaults, local edits, then authoritative presets and overrides.
         ompConfig = hmLib.dag.entryAfter [ "linkGeneration" ] ''
           if [[ ! -e ${lib.escapeShellArg configBase}.yml && -e ${lib.escapeShellArg configBase}.yaml ]]; then
             ${mergeConfig "yaml"}

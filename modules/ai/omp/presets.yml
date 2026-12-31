@@ -1,4 +1,5 @@
-# Managed omp model presets (merged into ~/.omp/agent/config.yml).
+# Managed omp model presets and roles; applied as overrides to
+# ~/.omp/agent/config.yml on every switch.
 defaultThinkingLevel: high
 modelRoles:
   advisor: anthropic/claude-opus-5-6:medium

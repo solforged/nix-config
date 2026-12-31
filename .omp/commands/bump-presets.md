@@ -52,10 +52,11 @@ updates before editing.
 If the request covers Pi as well, update `~/src/pi-mono/roles.json` and run
 `scripts/lint` and `scripts/test` there.
 
-These presets are seeds: a switch only fills in missing settings, so a host that
-already has a preset keeps its own copy. Report which live presets on this host
-differ from the new seeds, and change them only if I ask. Leave the edits
-uncommitted unless I say otherwise.
+These presets are authoritative overrides: the next switch replaces the managed
+model roles, presets, default thinking level, and selected preset in
+`~/.omp/agent/config.yml` on every host. Report which live values on this host
+differ from the managed file before switching. Leave the edits uncommitted
+unless I say otherwise.
 
 ## Change (if supplied)
 
