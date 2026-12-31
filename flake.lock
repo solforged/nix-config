@@ -719,11 +719,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798673467,
-        "narHash": "sha256-KdmjxVmXW4HzWVQYgC5dOLuSu3nbyTZKUUba6cLDc1Q=",
+        "lastModified": 1798693121,
+        "narHash": "sha256-5HXu6tOees0JPrr6jTp2oUDL+/4GJyEVrottDqX8/+8=",
         "owner": "solforged",
         "repo": "titulus",
-        "rev": "f0ffdb434a79f6ec4ff9cfb44831c5c36dee8909",
+        "rev": "f79c9db052b2744ac18bdf9cbe589330ec4ec1c7",
         "type": "github"
       },
       "original": {
