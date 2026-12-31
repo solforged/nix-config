@@ -105,6 +105,17 @@ let
       };
     }
     {
+      enable = config.my.ai.pi.roam.enable;
+      name = "pi-roam";
+      key = "p";
+      label = "Pi Roam";
+      mac = "Pi Roam";
+      linux = {
+        classes = [ ];
+        exec = [ ];
+      };
+    }
+    {
       enable = config.my.gaming.enable;
       name = "steam";
       key = "s";

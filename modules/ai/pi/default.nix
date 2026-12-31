@@ -28,6 +28,7 @@ let
     ) aiCfg.skills
     // {
       "${dir}/AGENTS.md".source = aiCfg.instructions;
+      "${dir}/prompts/grill-me.md".source = ../omp/commands/grill-me.md;
     };
 
   # Merged rather than linked: `pi mcp add` writes to the same file.
@@ -51,7 +52,11 @@ in
       description = "Pi package to install.";
     };
 
-    roam.enable = lib.mkEnableOption "Pi Roam, the desktop workspace for Pi agents (macOS only)";
+    roam = {
+      enable = lib.mkEnableOption "Pi Roam, the desktop workspace for Pi agents (macOS only)";
+
+      agentFiles.enable = lib.mkEnableOption "Pi Roam agent files in ~/.config/pi for local or remote SSH sessions";
+    };
   };
 
   config = lib.mkMerge [
@@ -78,6 +83,13 @@ in
       };
     })
 
+    (lib.mkIf (cfg.roam.enable || cfg.roam.agentFiles.enable) {
+      hm.home = {
+        file = harnessFiles ".config/pi";
+        activation.piRoamMcp = mcpConfig ".config/pi";
+      };
+    })
+
     (lib.mkIf cfg.roam.enable {
       assertions = [
         {
@@ -85,11 +97,6 @@ in
           message = "my.ai.pi.roam is a macOS app; disable it on this host.";
         }
       ];
-
-      hm.home = {
-        file = harnessFiles ".config/pi";
-        activation.piRoamMcp = mcpConfig ".config/pi";
-      };
     })
 
     (lib.optionalAttrs host.isDarwin (

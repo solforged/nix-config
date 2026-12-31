@@ -21,6 +21,7 @@
     "~/Library/Application Support/BraveSoftware"
     "~/Library/Application Support/Chromium"
     "~/Library/Application Support/Google/Chrome"
+    "~/Library/Application Support/Pi/pis"
     "~/Library/Application Support/Signal"
     "~/Library/Caches/bulla"
     "~/Library/Group Containers/2BUA8C4S2C.com.1password"
@@ -35,5 +36,6 @@
     "~/.gnupg"
     "~/.local/share/gnupg"
     "~/.local/share/keyrings"
+    "~/.local/share/pi/pis"
   ];
 }

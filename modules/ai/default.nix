@@ -71,6 +71,7 @@ in
         memory.enable = lib.mkDefault true;
         omp.enable = lib.mkDefault true;
         ovnfs.enable = lib.mkDefault true;
+        pi.roam.agentFiles.enable = lib.mkDefault true;
         sandbox.enable = lib.mkDefault true;
         vale.enable = lib.mkDefault true;
       };

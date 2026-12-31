@@ -91,7 +91,7 @@ hermes model
 
 Both are off by default; `hyperion` enables both. `my.ai.pi.enable` installs the `pi` command and, on each switch, links the extensions from `~/src/pi-mono` into `~/.pi/agent`. The links point at the checkout, so after an edit run `/reload` in Pi. Run `node scripts/install.ts --with <name>` there to add an opt-in extension. Sign in with `/login`.
 
-`my.ai.pi.roam.enable` installs the Pi Roam app (macOS 26 or later, Apple silicon). Roam does not load Pi's extensions: it has its own plugins, sign-in, and configuration in `~/.config/pi`.
+`my.ai.pi.roam.enable` installs the Pi Roam app (macOS 26 or later, Apple silicon; launch with `CapsLock p`). Roam does not load Pi's extensions: it has its own plugins, sign-in, and configuration in `~/.config/pi`. `my.ai.pi.roam.agentFiles.enable` is on by default through `profiles/agents.nix`, so every agent host gets `~/.config/pi/{AGENTS.md,skills,prompts,mcp.json}` for remote SSH sessions. Pi Roam's data and vault-key directories (`~/Library/Application Support/Pi/pis` on macOS, `~/.local/share/pi/pis` on Linux) are excluded from `temenos` and Claude Code via `modules/ai/sandbox/policy.nix`.
 
 ## Local models in omp
 
