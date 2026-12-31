@@ -184,6 +184,7 @@ A weekly workflow proposes input updates; see [signing](./signing.md). To update
 ```sh
 nix flake update
 direnv exec . lint
+direnv exec . check-hosts   # Evaluate every host; list the inputs that moved
 nix flake check
 ```
 

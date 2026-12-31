@@ -101,10 +101,22 @@ let
     ];
     text = builtins.readFile ./lint.sh;
   };
+
+  checkHostsScript = pkgs.writeShellApplication {
+    name = "check-hosts";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gawk
+      pkgs.git
+      pkgs.jq
+    ];
+    text = builtins.readFile ./check-hosts.sh;
+  };
 in
 {
   devShell = pkgs.mkShellNoCC {
     packages = [
+      checkHostsScript
       lintScript
       prose.vale
       pkgs.deadnix

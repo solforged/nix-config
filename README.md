@@ -36,7 +36,7 @@ After bootstrap, apply updates with `nh` (`nh darwin switch` on macOS or `nh os 
 ```sh
 nix flake check               # Evaluate all six hosts and run linters and tests
 nix fmt                       # Format Nix files
-nix develop                   # Enter the dev shell (includes the local lint helper)
+nix develop                   # Enter the dev shell (includes the lint and check-hosts helpers)
 ```
 
 ## Documentation
