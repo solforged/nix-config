@@ -3,8 +3,8 @@
 -- Nix-driven values live in sibling gaming_vars.lua.
 local vars = require("gaming_vars")
 
--- Shared class regex for game windows; Lutris launcher adds itself for workspace routing.
-local game_class_pattern = "steam_app_.*|steam_proton|gamescope|.*\\.exe"
+-- Shared class regex for game windows; launchers add themselves for workspace routing.
+local game_class_pattern = "steam_app_.*|steam_proton|gamescope|.*\\.exe|openmw|org\\.openmw\\.openmw"
 
 local function has_tag(win, name)
   for _, tag in ipairs(win and win.tags or {}) do
@@ -21,7 +21,7 @@ if vars.workspace ~= nil then
 
   hl.window_rule({
     name = "gaming-workspace",
-    match = { class = "^(" .. game_class_pattern .. "|net\\.lutris\\.Lutris|lutris)$" },
+    match = { class = "^(" .. game_class_pattern .. "|net\\.lutris\\.Lutris|lutris|openmw-launcher)$" },
     workspace = gaming_workspace,
   })
 

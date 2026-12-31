@@ -65,6 +65,7 @@ in
     hm = {
       home.packages = [
         lutrisPackage
+        pkgs.openmw
         pkgs.umu-launcher
         pkgs.wineWow64Packages.staging
         pkgs.winetricks
