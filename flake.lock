@@ -324,11 +324,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1798655651,
-        "narHash": "sha256-nb6QxzuqyErWt8hbcDYg0xcRVZFnga/LR2e6NW+ubPo=",
+        "lastModified": 1798672661,
+        "narHash": "sha256-+O0+syt5IA2+GUOnzMYTYejy8rqjKL602nT/X9bgoXM=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "3ac1f71c76de425ae1849ceb278f9b54c829af8e",
+        "rev": "463147707f62f6a438d631831bfc1652294a3a8f",
         "type": "github"
       },
       "original": {
@@ -550,11 +550,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798664207,
-        "narHash": "sha256-hpvqhrCsiKl1ftrnz2iSn+3w6vI5+DCKUEPvntG8s9Y=",
+        "lastModified": 1798673505,
+        "narHash": "sha256-RMdmJoYFjA5t7MY65lVXWLy3O9IJhtDtBYirWR5+Hpk=",
         "owner": "solforged",
         "repo": "nota",
-        "rev": "10d24cd35b4c679a4ae1ae6dc6c4b9fc5901a8d8",
+        "rev": "0fc2d7481fedfc6ed30857352d5fa56ff520306d",
         "type": "github"
       },
       "original": {
@@ -569,11 +569,11 @@
         "nixpkgs-darwin-x64": "nixpkgs-darwin-x64"
       },
       "locked": {
-        "lastModified": 1798583385,
-        "narHash": "sha256-RbdSxkZXlEZGJhr9hDqpvV1Cst7+LgynmYpBrQBpD6I=",
+        "lastModified": 1798667391,
+        "narHash": "sha256-sOMAz9rX/16lMDXsecFC6LvvfM+ixN0BKSbz/1zaGuU=",
         "owner": "can1357",
         "repo": "oh-my-pi",
-        "rev": "34448fa3d4399b8c973bf2c7ba3c481c559581ee",
+        "rev": "aae4d6b60ee7ab2cfbe9fe83bf09160ecc2d97b4",
         "type": "github"
       },
       "original": {
