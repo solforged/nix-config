@@ -137,6 +137,7 @@ in
     hm = {
       home = {
         packages = [
+          pkgs.bluetui
           pkgs.grim
           pkgs.hyprpicker
           pkgs.libnotify
@@ -144,6 +145,7 @@ in
           pkgs.pavucontrol
           pkgs.playerctl
           pkgs.slurp
+          pkgs.wiremix
           pkgs.wl-clipboard
           pkgs.xdg-terminal-exec
           pkgs.xdg-utils
