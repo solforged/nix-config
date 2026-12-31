@@ -5,6 +5,7 @@
 //   nix-config-insights decide  --id <slug> --status <accepted|dismissed|graduated|pruned> [--kind <kind>] [--name <name>] [--reason <text>]
 //   nix-config-insights report  --save [--html] [--date YYYY-MM-DD]
 //   nix-config-insights status  [--days 14] [--cwd <dir>] [--json]
+//   nix-config-insights lessons [list | run [--dry-run] | archive <name> | restore <name>] [--json]
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -18,6 +19,7 @@ import {
   resolveStateDir,
   saveReport,
 } from "./extract.mjs";
+import { archiveByName, formatLessons, readLessons, restoreByName, runLessons } from "./lessons.mjs";
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
@@ -57,6 +59,7 @@ function defaultsFromEnv(env = process.env) {
   return {
     days: Number(env.INSIGHTS_DEFAULT_DAYS || 14) || 14,
     model: env.INSIGHTS_DEFAULT_MODEL || "tiny",
+    lessonsModel: env.INSIGHTS_LESSONS_MODEL || "default",
     concurrency: Number(env.INSIGHTS_DEFAULT_CONCURRENCY || 4) || 4,
     schemaPath: env.INSIGHTS_SCHEMA_PATH || DEFAULT_SCHEMA_PATH,
     ompBin: env.INSIGHTS_OMP_BIN || "omp",
@@ -73,7 +76,7 @@ function latestReportDate(stateDir) {
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
-  const { cmd, flags } = parseArgs(argv);
+  const { cmd, flags, positional } = parseArgs(argv);
   const homeDir = typeof flags.home === "string" ? flags.home : homedir();
   const stateDir = typeof flags["state-dir"] === "string" ? flags["state-dir"] : resolveStateDir(homeDir, env);
   const defs = defaultsFromEnv(env);
@@ -81,12 +84,13 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
     process.stdout.write(
       [
-        "Usage: nix-config-insights <extract|digest|decide|report|status> [flags]",
+        "Usage: nix-config-insights <extract|digest|decide|report|status|lessons> [flags]",
         "  extract  [--days N] [--model M] [--concurrency N] [--skip-active] [--max-new N] [--dry-run] [--json]",
         "  digest   [--days N] [--cwd DIR] [--extract] [--model M] [--concurrency N] [--max-new N] [--json]",
         "  decide   --id SLUG --status accepted|dismissed|graduated|pruned [--kind K] [--name N] [--reason TEXT]",
         "  report   --save [--html] [--date YYYY-MM-DD]   (reads Markdown from stdin)",
         "  status   [--days N] [--cwd DIR] [--json]",
+        "  lessons  [list | run [--dry-run] | archive NAME | restore NAME] [--json]",
       ].join("\n") + "\n",
     );
     return 0;
@@ -140,7 +144,12 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       }
     }
     const digest = aggregateDigest({ homeDir, stateDir, cwd, days });
-    process.stdout.write(flags.json ? `${JSON.stringify(digest, null, 2)}\n` : `${formatDigestMarkdown(digest)}\n`);
+    const lessons = readLessons(stateDir);
+    process.stdout.write(
+      flags.json
+        ? `${JSON.stringify({ ...digest, lessons }, null, 2)}\n`
+        : `${formatDigestMarkdown(digest)}\n${formatLessons(lessons)}\n`,
+    );
     return 0;
   }
 
@@ -192,6 +201,33 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             `Last report: ${out.lastReportDate ?? "never"}`,
           ].join("\n") + "\n",
     );
+    return 0;
+  }
+
+  if (cmd === "lessons") {
+    const [action = "list", name] = positional;
+    const target = { homeDir, stateDir, name };
+    if (action === "archive" || action === "restore") {
+      if (!name) throw new Error(`lessons ${action} requires a lesson name`);
+      const path = action === "archive" ? archiveByName(target) : restoreByName(target);
+      process.stdout.write(`${action}d ${name}: ${path}\n`);
+      return 0;
+    }
+    if (action === "run") {
+      const res = await runLessons({
+        homeDir,
+        stateDir,
+        model: typeof flags.model === "string" ? flags.model : defs.lessonsModel,
+        checkModel: defs.model,
+        ompBin: defs.ompBin,
+        dryRun: Boolean(flags["dry-run"]),
+      });
+      process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      return 0;
+    }
+    if (action !== "list") throw new Error(`unknown lessons action: ${action}`);
+    const lessons = readLessons(stateDir);
+    process.stdout.write(flags.json ? `${JSON.stringify(lessons, null, 2)}\n` : `${formatLessons(lessons)}\n`);
     return 0;
   }
 

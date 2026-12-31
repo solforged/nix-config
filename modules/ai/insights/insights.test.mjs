@@ -45,7 +45,7 @@ const FAKE_FACET = {
   rule_candidates: [],
   skill_or_agent_candidates: [],
   ergonomic_gaps: ["Could have used a side:true command for read-only diff review."],
-  corrections: ["Keep changes minimal and avoid extra wrapper layers."],
+  corrections: [{ detail: "Keep changes minimal and avoid extra wrapper layers.", quote: "", lasting: true }],
 };
 
 test("redactSecrets strips private keys, API tokens, and bearer credentials", () => {

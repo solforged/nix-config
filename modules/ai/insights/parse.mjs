@@ -17,12 +17,15 @@ const SECRET_TOKEN_RE =
 const BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{24,}\b/g;
 const CLAUDE_CMD_RE = /<command-name>(.*?)<\/command-name>[\s\S]*?<command-args>([\s\S]*?)<\/command-args>/;
 const SLASH_CMD_RE = /^\/([a-z][a-z0-9:_-]*)(?:\s|$)/i;
+const SKILL_URL_RE = /^skill:\/\/([a-z0-9-]+)/;
+const SHELL_SKILL_READ_RE = /\bread\s+["']?skill:\/\/([a-z0-9-]+)/g;
 
 const MAX_TURN_CHARS = 1200;
 const MAX_ASSISTANT_CHARS = 500;
 const MAX_ERROR_CHARS = 320;
 const MAX_DIGEST_CHARS = 14000;
 const MAX_ERROR_SAMPLES = 10;
+const MAX_CALL_CHARS = 20_000;
 
 export function redactSecrets(text) {
   if (!text) return "";
@@ -127,6 +130,9 @@ function createAccumulator(harness, meta = {}) {
     errorSamples: [],
     turns: [],
     timestamps: [],
+    // Rule or skill name -> when this session last triggered or loaded it.
+    lessonUses: {},
+    calls: meta.keepCalls ? [] : null,
   };
 
   return {
@@ -156,14 +162,37 @@ function createAccumulator(harness, meta = {}) {
         state.turns.push({ role: "assistant", text: cleaned });
       }
     },
-    addTool(name, bashCmd = null) {
+    addTool(name, bashCmd = null, { id = null, args = {} } = {}) {
       if (!name) return;
       state.toolCalls++;
       bump(state.toolCounts, name);
       if (bashCmd != null) collectShellCommands(bashCmd, state.bashCommands);
+      if (!state.calls) return;
+      const isShell = bashCmd != null;
+      const plain = isShell
+        ? String(bashCmd)
+        : Object.values(args ?? {})
+            .filter((v) => typeof v === "string")
+            .join("\n");
+      const escaped = JSON.stringify(isShell ? { command: plain } : (args ?? {}));
+      state.calls.push({
+        id,
+        tool: isShell ? "bash" : name,
+        texts: [plain.slice(0, MAX_CALL_CHARS), escaped.slice(0, MAX_CALL_CHARS)],
+        failed: false,
+      });
     },
-    addError(tool, rawText) {
+    addLessonUse(name, rawTs) {
+      const ts = parseTs(rawTs);
+      if (!name || ts == null) return;
+      const at = new Date(ts).toISOString();
+      if (!(state.lessonUses[name] >= at)) state.lessonUses[name] = at;
+    },
+    // Without a call id, the error belongs to the latest call.
+    addError(tool, rawText, callId = null) {
       state.toolErrors++;
+      const failed = callId ? state.calls?.findLast((c) => c.id === callId) : state.calls?.at(-1);
+      if (failed) Object.assign(failed, { failed: true, error: cleanText(rawText, MAX_ERROR_CHARS) });
       if (state.errorSamples.length < MAX_ERROR_SAMPLES) {
         const text = cleanText(rawText, MAX_ERROR_CHARS);
         if (text) state.errorSamples.push({ tool: tool || "tool", text });
@@ -198,6 +227,8 @@ function createAccumulator(harness, meta = {}) {
         slashCommands: state.slashCommands,
         errorSamples: state.errorSamples,
         turns: state.turns,
+        lessonUses: state.lessonUses,
+        calls: state.calls,
       };
       rec.digestText = buildSessionDigest(rec);
       return rec;
@@ -276,6 +307,8 @@ export function parseOmpTranscript(raw, meta = {}) {
       if (ev.cwd) acc.state.cwd = ev.cwd;
     } else if ((ev.type === "title" || ev.type === "title_change") && typeof ev.title === "string") {
       acc.state.title = ev.title;
+    } else if (ev.type === "ttsr_injection") {
+      for (const rule of ev.injectedRules ?? []) acc.addLessonUse(rule, ev.timestamp);
     } else if (ev.type === "message" && ev.message) {
       const { role, content } = ev.message;
       if (role === "user") {
@@ -283,10 +316,16 @@ export function parseOmpTranscript(raw, meta = {}) {
       } else if (role === "assistant") {
         acc.addAssistant(extractBlockText(content));
         for (const b of Array.isArray(content) ? content : []) {
-          if (b?.type === "toolCall") acc.addTool(b.name, b.name === "bash" ? b.arguments?.command : null);
+          if (b?.type !== "toolCall") continue;
+          const command = b.name === "bash" ? b.arguments?.command : null;
+          acc.addTool(b.name, command, { id: b.id, args: b.arguments });
+          if (b.name === "read") {
+            acc.addLessonUse(String(b.arguments?.path ?? "").match(SKILL_URL_RE)?.[1], ev.timestamp);
+          }
+          for (const m of String(command ?? "").matchAll(SHELL_SKILL_READ_RE)) acc.addLessonUse(m[1], ev.timestamp);
         }
       } else if (role === "toolResult" && ev.message.isError) {
-        acc.addError(ev.message.toolName, extractBlockText(content));
+        acc.addError(ev.message.toolName, extractBlockText(content), ev.message.toolCallId);
       }
     }
   }
@@ -339,7 +378,7 @@ export function parseAgyTranscript(raw, meta = {}) {
           tc.name === "run_command" && tc.args?.CommandLine
             ? String(tc.args.CommandLine).replace(/^"(.*)"$/, "$1")
             : null;
-        acc.addTool(tc.name, cmd);
+        acc.addTool(tc.name, cmd, { args: tc.args });
         if (tc.args) maybeUpdateAgyCwd(acc.state, JSON.stringify(tc.args));
       }
     } else if (step.type === "GENERIC" && typeof step.exit_code === "number" && step.exit_code !== 0) {
@@ -366,7 +405,7 @@ export function parseClaudeTranscript(raw, meta = {}) {
     if (ev.type === "user") {
       for (const b of Array.isArray(content) ? content : []) {
         if (b?.type === "tool_result" && b.is_error) {
-          acc.addError(toolNamesById.get(b.tool_use_id), extractBlockText(b.content));
+          acc.addError(toolNamesById.get(b.tool_use_id), extractBlockText(b.content), b.tool_use_id);
         }
       }
       let rawText = extractBlockText(content).trim();
@@ -379,7 +418,7 @@ export function parseClaudeTranscript(raw, meta = {}) {
       for (const b of Array.isArray(content) ? content : []) {
         if (b?.type === "tool_use" && b.name) {
           if (b.id) toolNamesById.set(b.id, b.name);
-          acc.addTool(b.name, b.name === "Bash" ? b.input?.command : null);
+          acc.addTool(b.name, b.name === "Bash" ? b.input?.command : null, { id: b.id, args: b.input });
         }
       }
     }
@@ -467,7 +506,8 @@ export function discoverSessions({ homeDir, sinceMs = 0 }) {
   return candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
-export function parseSessionCandidate(candidate) {
+// keepCalls also returns every tool call with its text and whether it failed.
+export function parseSessionCandidate(candidate, { keepCalls = false } = {}) {
   const raw = readFileSync(candidate.path, "utf8");
   const meta = {
     sessionId: candidate.sessionId,
@@ -475,6 +515,7 @@ export function parseSessionCandidate(candidate) {
     mtimeMs: candidate.mtimeMs,
     size: candidate.size,
     projectFallback: candidate.projectFallback,
+    keepCalls,
   };
   if (candidate.harness === "omp") return parseOmpTranscript(raw, meta);
   if (candidate.harness === "agy") return parseAgyTranscript(raw, meta);

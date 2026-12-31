@@ -19,12 +19,14 @@ Draft a concise Markdown report with four sections:
 
 2. Command and draft scorecard: actual usage of existing omp commands and local drafts. Flag local drafts with 3 or more uses to graduate into `nix-config`, drafts with 0 uses after 14 or more days to prune, and managed commands that repeatedly needed follow-up corrections.
 
+   On hosts with nightly lessons enabled, the digest also lists trial lessons and AGENTS.md lines waiting for an answer. Report each waiting line with the user's quoted words, and record the answer with `decide --id <slug> --status <accepted|dismissed> --kind agents_md`. Never edit a trial lesson's file yourself: an edited lesson counts as the user's, and the nightly run stops maintaining it. Use `nix-config-insights lessons archive <name>` or `lessons restore <name>` instead.
+
 3. Actionable proposals: at most 8 ranked rows (`#`, pattern, evidence with counts and harnesses, target form, proposed name), keeping patterns backed by at least two sessions or clear repeated friction. Route each proposal to its lightest form:
 
    | Pattern | Target form |
    | --- | --- |
    | Repeated user-triggered request or read-only check | Global `~/.omp/agent/commands/<name>.md` draft (with `argument-hint`, Jinja defaults, `side: true` for read-only checks, and omp magic keywords where useful) or repo `.omp/commands/<name>.md` |
-   | Recurring mechanical tool or shell footgun | Global `~/.omp/agent/rules/<name>.md` draft (regex `condition` and `scope`) |
+   | Recurring mechanical tool or shell footgun | Global `~/.omp/agent/rules/<name>.md` draft (regex `condition` and `scope`), unless a trial lesson already covers it |
    | Multi-step workflow the model should invoke on its own | Shared skill in `modules/ai/skills/<name>/SKILL.md` or repo `.agents/skills/` |
    | Deterministic command sequence | Helper script in a skill's `scripts/` or a Nix `devShell` helper |
    | Recurring style, design, or policy correction | One bullet in global `modules/ai/AGENTS.md` or repo `AGENTS.md` |

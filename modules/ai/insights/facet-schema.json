@@ -152,9 +152,28 @@
     "corrections": {
       "type": "array",
       "maxItems": 4,
-      "description": "Concrete course-corrections or constraints the user had to repeat during the session.",
+      "description": "Times the user corrected the agent or set a constraint it had missed.",
       "items": {
-        "type": "string"
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "detail",
+          "quote",
+          "lasting"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string",
+            "description": "The user's exact words, copied from a USER turn."
+          },
+          "lasting": {
+            "type": "boolean",
+            "description": "True only if the correction would still apply in a different session."
+          }
+        }
       }
     }
   }

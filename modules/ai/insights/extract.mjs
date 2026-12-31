@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  cleanText,
   collectInventory,
   discoverSessions,
   isEligibleSession,
@@ -13,7 +14,7 @@ import {
 } from "./parse.mjs";
 import { readOmpCommandHistory, readOmpStatsAnomalies } from "./stats.mjs";
 
-export const FACET_SCHEMA_VERSION = 1;
+export const FACET_SCHEMA_VERSION = 2;
 export const DEFAULT_SCHEMA_PATH = join(dirname(fileURLToPath(import.meta.url)), "facet-schema.json");
 
 export function resolveStateDir(homeDir, env = process.env) {
@@ -63,11 +64,31 @@ export function buildExtractionPrompt(record, anomaly) {
     "Prefer short kebab-case slugs (e.g. review-nix-diff, python-fstring-escape, verify-ci-status).",
     "For prompt_candidates, only propose requests a user would plausibly retype as a slash command; set side_question=true for read-only questions answered without modifying state.",
     "For rule_candidates, only flag mechanical tool/command footguns a regex-scoped omp rule could prevent.",
+    "For corrections, copy the user's exact words into quote. Set lasting=true only if the correction would still apply in a different session; a priority, choice, or next step for this task is not lasting.",
     "",
     `${anomalyLine}<transcript>`,
     record.digestText,
     "</transcript>",
   ].join("\n");
+}
+
+const normalizeWords = (text) =>
+  String(text ?? "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+// A quote counts only if the user typed it; anything shorter than three words matches by accident.
+// omp expands slash commands into the user's message, so text from a command file doesn't count.
+export function verifyQuotes(corrections, record, templates = []) {
+  const said = record.turns.filter((t) => t.role === "user").map((t) => ` ${normalizeWords(t.text)} `);
+  const canned = templates.map((text) => ` ${normalizeWords(text)} `);
+  return corrections.map((c) => {
+    const words = normalizeWords(c.quote);
+    const isIn = (texts) => texts.some((text) => text.includes(` ${words} `));
+    const isVerbatim = words.split(" ").length >= 3 && isIn(said) && !isIn(canned);
+    return { ...c, quote: isVerbatim ? c.quote.trim() : "" };
+  });
 }
 
 export function parseJsonOutput(stdout) {
@@ -194,6 +215,7 @@ export async function extractFacets(opts) {
   if (dryRun || batch.length === 0) return summary;
 
   mkdirSync(facetsDir, { recursive: true, mode: 0o700 });
+  const templates = collectInventory({ homeDir, nowMs }).ompCommands.map((c) => readFileSync(c.path, "utf8"));
   await mapWithConcurrency(batch, concurrency, async ({ record, cachePath, anomaly }, idx) => {
     onProgress?.(`extracting ${idx + 1}/${batch.length} (${record.harness}/${record.project})`);
     try {
@@ -224,7 +246,8 @@ export async function extractFacets(opts) {
           anomalyFlags: anomaly?.anomalyFlags ?? [],
           errorTools: anomaly?.errorTools ?? {},
         },
-        facet,
+        request: cleanText(record.turns.find((t) => t.role === "user")?.text, 400),
+        facet: { ...facet, corrections: verifyQuotes(facet.corrections ?? [], record, templates) },
       });
       summary.extracted++;
     } catch (err) {
@@ -364,7 +387,7 @@ export function aggregateDigest({ homeDir, stateDir, cwd = "", days = 14, nowMs 
     for (const rc of f.rule_candidates ?? []) ruleCandidates.push({ ref, ...rc });
     for (const sc of f.skill_or_agent_candidates ?? []) skillCandidates.push({ ref, ...sc });
     for (const eg of f.ergonomic_gaps ?? []) ergonomicGaps.push({ ref, detail: eg });
-    for (const cor of f.corrections ?? []) corrections.push({ ref, detail: cor });
+    for (const cor of f.corrections ?? []) corrections.push({ ref, ...cor });
     if (item.metrics?.anomalyFlags?.length) {
       anomalyHighlights.push({
         ref,
@@ -484,7 +507,13 @@ export function formatDigestMarkdown(d) {
     d.skillCandidates.slice(0, 30).map((s) => `[${s.form}] ${s.slug} (${s.ref}): ${s.detail}`),
   );
   pushSection(lines, "Ergonomic gaps", d.ergonomicGaps.slice(0, 25).map((e) => `${e.ref}: ${e.detail}`));
-  pushSection(lines, "Recurring user corrections", d.corrections.slice(0, 30).map((c) => `${c.ref}: ${c.detail}`));
+  pushSection(
+    lines,
+    "User corrections",
+    d.corrections
+      .slice(0, 30)
+      .map((c) => `${c.ref}${c.lasting ? "" : " [one-off]"}: ${c.detail}${c.quote ? ` | said: "${c.quote}"` : ""}`),
+  );
   if (d.topBash.length) {
     lines.push("## Top shell command heads", d.topBash.map((b) => `${b.count}x ${b.command}`).join(", "), "");
   }

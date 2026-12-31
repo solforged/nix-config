@@ -444,7 +444,7 @@ function writeSessionConfig(dir, { session, blind, providers, gatewayUrl }) {
   mkdirSync(agentDir, { recursive: true, mode: 0o700 });
 
   const hostAgentDir = join(HOME, ".omp", "agent");
-  const personal = blind ? [] : ["rules", "commands", "skills"];
+  const personal = blind ? [] : ["rules", "commands", "skills", "managed-skills", "lessons-notice.txt"];
   for (const item of ["config.yml", "extensions", "themes", ...personal]) {
     const src = join(hostAgentDir, item);
     if (!existsSync(src)) continue;

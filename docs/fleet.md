@@ -9,7 +9,7 @@ See [Reading and changing the fleet](./reading.md) (`fleet-doc reading`) for the
 | Host | Platform | Role | Profiles | Notable host settings |
 | --- | --- | --- | --- | --- |
 | `hyperion` | `aarch64-darwin` | Primary workstation (controller) | `base`, `workstation`, `personal`, `agents` | `ai.hermes`, `gaming`, `media`, `onePassword.allowFleetSsh`, `ssh.fleetAliases`, casks (`calibre`, `iina`, `tinycast`) |
-| `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`shell = "solforge"`, `monitorScale = 1.25`), nineveh CIFS mount, `ai.hermes`, `gaming`, `media`, `kdeconnect` |
+| `amarna` | `x86_64-linux` | Bare-metal NixOS workstation (controller) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `disko.nix`, `linuxPackages_latest`, `nvidia`, `secureBoot`, Hyprland desktop (`shell = "solforge"`, `monitorScale = 1.25`), nineveh CIFS mount, `ai.hermes`, `ai.insights.lessons` (nightly trial rules and skills), `gaming`, `media`, `kdeconnect` |
 | `nineveh` | `x86_64-linux` | Headless NixOS NAS (Minisforum N5 Pro) | `base`, `headless` | `disko.nix`, ZFS data pool `tank`, Samba `data` share, `secureBoot`, `rasdaemon`, `tern`, `ai.hermes.gateway` (MicroVM), `autoUpdate.enable = true`, default LTS kernel for ZFS |
 | `aster` | `aarch64-darwin` | Secondary laptop (leaf) | `base`, `workstation`, `personal`, `agents` | `autoUpdate.enable = true`, `darwin.power.alwaysOn = "ac"`, `media`; `onePassword.allowFleetSsh = false` and `ssh.fleetAliases = false` |
 | `sigil` | `aarch64-darwin` | Headless Mac Studio (leaf) | `base`, `headless`, `personal`, `agents` | `tailnetSsh.autoPublish = true`, `autoUpdate.enable = true`, `ssh.fleetAliases = false` |
@@ -27,7 +27,7 @@ Each profile sets defaults with `lib.mkDefault` so any host can override individ
 | `profiles/base.nix` | Core shell and tooling (`cli`, `fnox`, `fonts`, `git`, `neovim`, `nh`, `ssh`, `sudo`, `tailnetSsh`, `zsh`) |
 | `profiles/workstation.nix` | Interactive desktop stack (`tern`, `onePassword` desktop and SSH agent, `periplus`, `tailscale`, `workstationApps`, `yubikey`, plus `darwin.{desktop,dock,homebrew}` on macOS) |
 | `profiles/headless.nix` | Always-on server defaults (`onePassword` CLI only, `tailscale.mode = "daemon"`, macOS always-on power settings) |
-| `profiles/agents.nix` | Coding agent stack (`my.ai.enable`: `omp`, `agy`, `claude-code`, `ovnfs`, `nota`, shared `AGENTS.md`, skills, hooks, Vale post-edit lint, `fnox` MCP) |
+| `profiles/agents.nix` | Coding agent stack (`my.ai.enable`: `omp`, `agy`, `claude-code`, `ovnfs`, `nota`, shared `AGENTS.md`, skills, hooks, `/insights`, Vale post-edit lint, `fnox` MCP) |
 | `profiles/personal.nix` | Personal apps (`workstationApps.personal`), signed-push enforcement (`git.requireSignedPush`), and the commit-message hook (`git.commitMessageHook`) |
 
 ## Module layout and conventions

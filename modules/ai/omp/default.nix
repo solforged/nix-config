@@ -49,6 +49,7 @@ let
   ]
   ++ lib.optional aiCfg.local.glimmer.enable "glimmer-provider.mts"
   ++ lib.optional aiCfg.local.glimmer.enable "llama-glimmer.ts"
+  ++ lib.optional (aiCfg.insights.enable && aiCfg.insights.lessons.enable) "lessons.ts"
   ++ lib.optional aiCfg.memory.enable "nota.ts"
   ++ lib.optional aiCfg.sandbox.enable "temenos.ts";
 

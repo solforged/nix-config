@@ -97,6 +97,7 @@ in
         compile.enable = true;
         titulus.enable = true;
       };
+      insights.lessons.enable = true;
       sandbox.ompByDefault = true;
     };
     bookarr = {

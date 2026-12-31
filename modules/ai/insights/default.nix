@@ -18,6 +18,7 @@ let
       ./cli.mjs
       ./extract.mjs
       ./facet-schema.json
+      ./lessons.mjs
       ./parse.mjs
       ./stats.mjs
     ];
@@ -31,6 +32,7 @@ let
     runtimeInputs = [ pkgs.nodejs ] ++ lib.optional (ompPkg != null) ompPkg;
     text = ''
       export INSIGHTS_DEFAULT_MODEL=''${INSIGHTS_DEFAULT_MODEL:-${lib.escapeShellArg cfg.model}}
+      export INSIGHTS_LESSONS_MODEL=''${INSIGHTS_LESSONS_MODEL:-${lib.escapeShellArg cfg.lessons.model}}
       export INSIGHTS_DEFAULT_DAYS=''${INSIGHTS_DEFAULT_DAYS:-${toString cfg.days}}
       export INSIGHTS_DEFAULT_CONCURRENCY=''${INSIGHTS_DEFAULT_CONCURRENCY:-${toString cfg.concurrency}}
       export INSIGHTS_SCHEMA_PATH=${lib.escapeShellArg "${runtimeSrc}/facet-schema.json"}
@@ -43,6 +45,7 @@ let
     name = "nix-config-insights-extract";
     runtimeInputs = [
       insightsBin
+      pkgs.coreutils
       pkgs.flock
     ];
     text = ''
@@ -51,18 +54,25 @@ let
       state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/insights"
       (umask 077 && mkdir -p "$state_dir")
 
-      # The kernel drops the lock when the run exits, crashes included; the
-      # exec below keeps fd 9 open for the extractor's lifetime.
+      # The kernel drops the lock when the run exits, crashes included.
       exec 9>"$state_dir/extract.flock"
       if ! flock -n 9; then
         echo "ai-insights: another extraction run is already active" >&2
         exit 0
       fi
 
-      exec nix-config-insights extract \
+      status=0
+      nix-config-insights extract \
         --skip-active \
         --days ${toString cfg.days} \
-        --max-new ${toString cfg.maxNewPerRun}
+        --max-new ${toString cfg.maxNewPerRun} || status=$?
+    ''
+    + lib.optionalString cfg.lessons.enable ''
+      # Still runs after a failed extraction, so unused lessons get archived.
+      timeout 45m nix-config-insights lessons run || status=$?
+    ''
+    + ''
+      exit "$status"
     '';
   };
 
@@ -131,6 +141,16 @@ in
       type = lib.types.int;
       default = 40;
       description = "Maximum uncached sessions extracted per scheduled nightly run.";
+    };
+
+    lessons = {
+      enable = lib.mkEnableOption "nightly trial rules and skills written from this host's sessions, and archived when unused or not working";
+
+      model = lib.mkOption {
+        type = lib.types.str;
+        default = "default";
+        description = "omp --model role or model ID that writes trial lessons. Loading checks use the extraction model.";
+      };
     };
 
     schedule = {
