@@ -39,7 +39,7 @@ modules/
 ├── base/         # nixpkgs overlay, Home Manager wiring, nh, theme, fonts
 ├── shell/        # cli (jj, lazygit, tealdeer, navi, hk, uv), git, ssh, zsh
 ├── editors/      # Neovim (Home Manager plugins and grammars, native init.lua)
-├── ai/           # AGENTS.md, hooks, skills, vale, antigravity, claude-code, hermes, memory, omp, ovnfs
+├── ai/           # AGENTS.md, hooks, skills, vale, antigravity, claude-code, hermes, memory, omp, ovnfs, pi
 ├── apps/         # periplus, tern, workstation, media, gaming, summon
 ├── security/     # 1password, secrets (fnox + age-se), sudo, yubikey
 ├── services/     # tailscale, tailnet-ssh, auto-update
@@ -86,6 +86,12 @@ hermes model
 ```
 
 `sync` without `--apply` checks resolution without printing the keys. Hermes does not cache resolved keys on disk (`cache_ttl_seconds = 0`), and the managed config keeps `security.redact_secrets = true` and `vault.onepassword.enabled = false`. On `amarna`, if NVIDIA 580+ triggers Electron’s SwiftShader fallback under Hyprland, set `HERMES_DESKTOP_NVIDIA_SWIFTSHADER=0` to force hardware GL.
+
+## Pi and Pi Roam
+
+Both are off by default; `hyperion` enables both. `my.ai.pi.enable` installs the `pi` command and, on each switch, links the extensions from `~/src/pi-mono` into `~/.pi/agent`. The links point at the checkout, so after an edit run `/reload` in Pi. Run `node scripts/install.ts --with <name>` there to add an opt-in extension. Sign in with `/login`.
+
+`my.ai.pi.roam.enable` installs the Pi Roam app (macOS 26 or later, Apple silicon). Roam does not load Pi's extensions: it has its own plugins, sign-in, and configuration in `~/.config/pi`.
 
 ## Local models in omp
 

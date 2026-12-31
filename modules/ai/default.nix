@@ -24,6 +24,7 @@ in
     ./memory
     ./omp
     ./ovnfs
+    ./pi
     ./sandbox
     ./vale
   ];
