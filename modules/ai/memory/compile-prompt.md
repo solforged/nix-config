@@ -33,7 +33,7 @@ Capture substantive non-work discussions (reading, philology, history, philosoph
 - Preserve prose in `status: draft` pages with `generated.by: agent/study`. Do not rewrite or duplicate their explanations; only add relative cross-links or append new synthesis if later sessions revisit the topic.
 - Never edit `## Snapshot` or `## Working style` in `user.md`. Only add durable interests under `## Interests` when clearly warranted.
 - Refresh `now.md` directly when active focus or open threads changed, keeping it concise for thin session startup.
-- Include YAML 1.2 frontmatter on every page in `notes/` with `title` (matching the `# ` heading), `type`, `status: draft`, `tags` (lowercase kebab-case), `description`, `sources`, `updated_at` (RFC 3339), and `generated` (`by: agent/compile` and RFC 3339 `at`), plus `stale_after` when time-sensitive.
+- Include YAML 1.2 frontmatter on every page in `notes/` with `title` (matching the `#` heading), `type`, `status: draft`, `tags` (lowercase kebab-case), `description`, `sources`, `updated_at` (RFC 3339), and `generated` (`by: agent/compile` and RFC 3339 `at`), plus `stale_after` when time-sensitive.
 - Use American spelling, sentence-cased titles and headings, Oxford commas, plain prose, and standard relative Markdown links. Never use wikilinks.
 - Do not hand-edit `index.md`, `glossary.md`, or `daily/` logs; `nota render` updates those deterministically after this pass.
 - Prepend a concise `- [compile] ...` summary under `## YYYY-MM-DD` in `log.md` whenever you create or update pages.
