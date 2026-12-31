@@ -1,7 +1,7 @@
 # Core tailnet-only user services for nineveh:
 #   - Shared PostgreSQL (+ nightly logical backups)
 #   - Jellyfin (Radeon 890M VA-API + RAM tmpfs transcode scratch)
-#   - Audiobookshelf, Kavita, Navidrome, Immich, Seerr, FileBrowser, Syncthing
+#   - Audiobookshelf, Kavita, Navidrome, Immich, Seerr, Syncthing
 # All web backends bind strictly to 127.0.0.1 and publish via Tailscale Services (svc:*).
 {
   config,
@@ -14,7 +14,9 @@
   # Enable Mesa RadeonSI VA-API drivers for Radeon 890M (/dev/dri/renderD128).
   hardware.graphics.enable = true;
 
-  environment.systemPackages = [ pkgs.libva-utils ];
+  environment.systemPackages = [
+    pkgs.libva-utils
+  ];
 
   users = {
     groups.seerr = { };
@@ -37,26 +39,8 @@
     };
   };
 
-  # Bind-mount only /tank/data and /tank/media under /srv/filebrowser so
-  # FileBrowser never sees /tank/apps, /tank/photos, /tank/backups, or /var/lib/bulla.
   # Mount a RAM tmpfs directly on Jellyfin's transcode scratch directory.
   fileSystems = {
-    "/srv/filebrowser/data" = {
-      device = "/tank/data";
-      fsType = "none";
-      options = [
-        "bind"
-        "x-systemd.requires-mounts-for=/tank/data"
-      ];
-    };
-    "/srv/filebrowser/media" = {
-      device = "/tank/media";
-      fsType = "none";
-      options = [
-        "bind"
-        "x-systemd.requires-mounts-for=/tank/media"
-      ];
-    };
     "/tank/apps/cache/jellyfin/transcodes" = {
       device = "tmpfs";
       fsType = "tmpfs";
@@ -184,19 +168,6 @@
       configDir = "/tank/apps/state/seerr";
     };
 
-    filebrowser = {
-      enable = true;
-      inherit (host) user;
-      group = "media";
-      openFirewall = false;
-      settings = {
-        address = "127.0.0.1";
-        port = 8085;
-        root = "/srv/filebrowser";
-        database = "/tank/apps/state/filebrowser/database.db";
-      };
-    };
-
     syncthing = {
       enable = true;
       inherit (host) user;
@@ -303,26 +274,6 @@
         };
       };
 
-      filebrowser = {
-        unitConfig.RequiresMountsFor = [
-          "/srv/filebrowser/data"
-          "/srv/filebrowser/media"
-          "/tank/apps/state"
-        ];
-        serviceConfig = {
-          UMask = lib.mkForce "0002";
-          ProtectHome = true;
-          ProtectSystem = "strict";
-          ReadWritePaths = [
-            "/srv/filebrowser"
-            "/tank/data"
-            "/tank/media"
-            "/tank/apps/state/filebrowser"
-            "/var/cache/filebrowser"
-          ];
-        };
-      };
-
       kavita = {
         unitConfig = {
           RequiresMountsFor = [
@@ -349,7 +300,6 @@
       music.target = "http://127.0.0.1:4533";
       photos.target = "http://127.0.0.1:2283";
       requests.target = "http://127.0.0.1:5055";
-      files.target = "http://127.0.0.1:8085";
       syncthing.target = "http://127.0.0.1:8384";
       books.target = "http://127.0.0.1:5000";
     };

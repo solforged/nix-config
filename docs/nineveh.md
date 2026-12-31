@@ -85,14 +85,29 @@ Root stays on Btrfs on the 128GB SSD so `/nix/store` and `/var/lib/bulla` never 
 - `data` (`/tank/data`) and `media` (`/tank/media`, setgid `media`) for `admin` (with `/etc/samba/smbusers` mapping legacy `sol` to `admin`).
 - `ha-backups` (`/tank/backups/homeassistant`, non-browsable) restricted to the `ha_backup` system user.
 
-Set the one-time Samba passwords on `nineveh`:
+Set the one-time Samba passwords on `nineveh` (store both in 1Password; `admin` is the password used by the legacy `sol` username):
 
 ```sh
-sudo smbpasswd -a admin
-sudo smbpasswd -a ha_backup
+ssh -tt nineveh 'sudo smbpasswd -a admin'
+ssh -tt nineveh 'sudo smbpasswd -a ha_backup'
+ssh nineveh 'sudo pdbedit -L'
 ```
 
-On `amarna`, write `/etc/nix-config/nineveh-smb.cred` (`0600`, `username=sol` and `password=...`) for `my.nixos.nas`, then switch. Accessing `/mnt/nineveh/data` or `/mnt/nineveh/media` triggers the automounts, and `beets` uses `/mnt/nineveh/media/Music` (or `/Volumes/media/Music` on macOS).
+On `amarna`, create the root-owned credential file for `my.nixos.nas` (`username=sol` and the `admin` Samba password), switch, and trigger the automounts:
+
+```sh
+sudo install -d -m 0700 /etc/nix-config
+sudo install -m 0600 /dev/null /etc/nix-config/nineveh-smb.cred
+sudoedit /etc/nix-config/nineveh-smb.cred   # username=sol, password=...
+nh os switch
+ls /mnt/nineveh/data /mnt/nineveh/media
+```
+
+Accessing `/mnt/nineveh/data` or `/mnt/nineveh/media` triggers the automounts, and `beets` uses `/mnt/nineveh/media/Music`. On `hyperion` and `aster`, mount `smb://sol@nineveh/data` and `smb://sol@nineveh/media` in Finder with the same `admin` Samba password (or connect as `admin` directly).
+
+### FileBrowser (retired)
+
+FileBrowser 2.63.23 was retired on 2026-12-31 after upstream archived the project on 2026-09-01. The `filebrowser` service, bind mounts, and `svc:files` Tailscale Service were removed from the nineveh config and tailnet policy; run `nh os switch` on nineveh to stop the unit and clear its stale serve handler. Its state remains at `/tank/apps/state/filebrowser` for migration to a replacement; SMB remains the file access path.
 
 ## Tailnet services and secrets
 
@@ -112,7 +127,6 @@ On `amarna`, write `/etc/nix-config/nineveh-smb.cred` (`0600`, `username=sol` an
 | Radarr | `https://radarr.ostrich-rigel.ts.net` | `127.0.0.1:7878` |
 | Bazarr | `https://bazarr.ostrich-rigel.ts.net` | `127.0.0.1:6767` |
 | Lidarr | `https://lidarr.ostrich-rigel.ts.net` | `127.0.0.1:8686` |
-| FileBrowser (`/tank/{data,media}`) | `https://files.ostrich-rigel.ts.net` | `127.0.0.1:8085` |
 | Syncthing (sync on `tailscale0:22000`) | `https://syncthing.ostrich-rigel.ts.net` | `127.0.0.1:8384` |
 | Attic Nix binary cache | `https://cache.ostrich-rigel.ts.net` | `127.0.0.1:8082` |
 | Hermes Agent (isolated MicroVM) | `https://hermes.ostrich-rigel.ts.net` | `10.200.91.2:9120` |

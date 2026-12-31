@@ -103,7 +103,6 @@ let
     "audiobookshelf"
     "bazarr"
     "bulla-hub"
-    "filebrowser"
     "immich-server"
     "jellyfin"
     "kavita"
