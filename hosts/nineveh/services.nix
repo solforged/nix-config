@@ -193,6 +193,13 @@
           label = "Sync";
           path = "/tank/data/Sync";
         };
+        # Dropbox for books downloaded on other devices; drained into Calibre on
+        # hyperion by the calibre-normalize skill.
+        folders.bookInbox = {
+          id = "nineveh-book-inbox";
+          label = "Book Inbox";
+          path = "/tank/data/Books/Inbox";
+        };
       };
     };
   };
