@@ -11,3 +11,5 @@ The load test ran for an hour, and the module is worth keeping. It reports error
 - Third item.
 
 This is not supported on Linux; use the Darwin module instead.
+
+The archive is compressed, not encrypted. In March, the old host failed. A new disk arrived two days later, and the pool was rebuilt from the last snapshot.

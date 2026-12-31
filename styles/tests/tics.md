@@ -8,6 +8,10 @@ The fix? Simple. Not a detail. A design decision. Ship it.
 
 The hook runs — after each edit — on the changed file — and nowhere else.
 
+The flake owns the packages. The module owns the settings.
+
+One config, applied everywhere.
+
 Config flows from the flake → the module → the generated settings file.
 
 The new layout represents a significant shift in how hosts are declared.
